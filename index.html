@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overdrive Football</title>
+  <meta name="claude:search" content="Overdrive Football is a retro pixel-art American football game for phone and computer. Run a franchise in the fictional Overdrive Football League: call run or pass, throw by pulling back, play defense, return kicks, draft college players and chase rings, awards and stat leaders. Dark arcade look with chunky pixel lettering.">
+  <meta name="theme-color" content="#0b0e18">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css?v=88">
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="gameWrap" class="hidden">
+    <div id="gameStage">
+      <canvas id="gameCanvas"></canvas>
+      <div id="statCards" class="hidden"></div>
+      <div id="feats" class="hidden"></div>
+      <div id="playBar" class="hidden"></div>
+      <div id="touchBtns"></div>
+      <div id="gameOverlay" class="hidden"></div>
+      <div id="pauseMenu" class="hidden"></div>
+      <button id="pauseBtn" title="Menu (Esc)">☰ MENU</button>
+      <button id="toBtn" class="hidden"></button>
+      <button id="fullBtn" title="Full screen" aria-label="Full screen"><svg viewBox="0 0 14 14" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 5V1h4M9 1h4v4M13 9v4H9M5 13H1V9"/></svg></button>
+      <div id="playerTip" class="hidden"></div>
+    </div>
+    <div id="gameHint"></div>
+  </div>
+
+  <div id="modal" class="hidden"></div>
+  <div id="dialog" class="hidden"></div>
+
+  <script src="js/util.js?v=88"></script>
+  <script src="js/platform.js?v=88"></script>
+  <script src="js/data.js?v=88"></script>
+  <script src="js/feats.js?v=88"></script>
+  <script src="js/league.js?v=88"></script>
+  <script src="js/sim.js?v=88"></script>
+  <script src="js/sprites.js?v=88"></script>
+  <script src="js/game.js?v=88"></script>
+  <script src="js/ui.js?v=88"></script>
+  <script src="js/main.js?v=88"></script>
+</body>
+</html>

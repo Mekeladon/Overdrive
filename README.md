@@ -1,0 +1,118 @@
+# Overdrive Football
+
+A retro pixel-art football management game set in the **Overdrive Football League (OFL)**.
+
+## Run it
+Double-click `index.html` to open it in Chrome, Edge or Firefox. Nothing needs to be installed.
+
+If your browser won't keep saves when you open it as a file, run a local server from this folder and go to http://127.0.0.1:8765:
+
+```
+python -m http.server 8765 --bind 127.0.0.1
+```
+
+## The league
+- **WFC:** Rebels, Admirals, Storm, Force, Warriors, Megalodons
+- **EFC:** Vipers, Spartans, Royals, Pharaohs, Knights, Dragons
+- 10, 12, 14 or 16-game seasons (chosen at the start or under Settings). In 12 to 16 games each team plays its conference rivals twice, home and away, at least five weeks apart, and the rest against the other conference. In 10 games it plays each rival once.
+- Playoffs: the top 3 teams in each conference get in. The #1 seed gets a bye, then come the conference championships and the **Overdrive Bowl**.
+- After the Overdrive Bowl comes the **Pro Bowl**: a real game between the WFC and EFC All-Stars. You can play it (you coach your conference's team) or sim it. Every player on the winning side gets a **Pro Bowl ring**. Pro Bowl stats show in the box score but don't count toward season totals.
+- Awards: **MVP, OPOTY, DPOTY, ROTY, OROTY, DROTY**, Bowl MVP, Pro Bowl MVP, **All-Pro 1st and 2nd teams** (full starting lineups) and Pro Bowl selections. Each award has its own icon on player cards. Championship rings (gold) and Pro Bowl rings (silver) are shown separately.
+- Trades: swap players and draft picks (the next three drafts) with any team, on the TRADES page. Open except from the playoffs through the Pro Bowl, or while one of your games is unfinished. The other team's answer depends only on the values in the offer (`evalTrade` in `js/league.js`), shown as a bar; there is no luck in it.
+- Trade offers: other teams ask for a player who fills one of their needs, or for your pick during the draft. Offers show on HOME, TRADES and in the draft room, last two weeks, and are always ones the team would accept.
+- Computer teams also trade with each other (season, draft and offseason) when both sides see the deal as fair. The TRADES page lists every deal.
+- Onside kicks: offered when you kick off while behind in the second half; computer teams try them late. The ball must go 10 yards, and whoever gets to it first and holds on has it.
+- Aiming a pass behind the QB makes him tuck the ball and run.
+- Offseason: a 4-round draft of college prospects, free agency, player aging and development, retirements and the Hall of Fame.
+
+Every player on every team is tracked forever: season and career stats, playoff stats, college background, draft info, rings and awards.
+
+Rosters are laid out like a real lineup. The offense has the five linemen with the QB and RB behind them and receivers out wide; the defense has the line, linebackers, corners and safeties. Players appear as Retro-style cards. Use **Edit Depth Chart** to swap players: click one, then another player at the same position.
+
+**Return man:** under Special Teams, press CHANGE on the RETURN card to name who fields kickoffs and punts. Returns have their own stats, leaderboards, milestones and records.
+
+Players also have a **Stamina** rating. Sprinting drains energy, and tired players slow down and are easier to tackle, so a runner can't just outrun everybody once he's behind the defense. Fatigue carries over between plays and recovers when the offense changes.
+
+## Controls (on the field)
+**Offense:** before the snap, choose RUN (`1`) or PASS (`2`). The offensive coordinator picks the play, and its routes or running lane are drawn on the field.
+
+| Action | Control |
+|---|---|
+| Choose a play | Click a card or press `1`–`7` |
+| Punt / Field goal | `P` / `K` |
+| Snap | Space / Enter, or the SNAP button |
+| Throw | Press anywhere and pull **back** like a slingshot, then release. You can switch to "Direct" aiming in Settings. |
+| Scramble | Arrow keys / WASD before you throw |
+| Steer the ball carrier | ↑/↓ or W/S, or hold the mouse above or below the runner |
+| Cut back | ← / A |
+| Juke | Space, or a quick tap |
+| Kick | Click or press Space when the marker is in the green |
+| Timeout | `T`, or the TIMEOUT button, between plays while the clock is running |
+| Kneel / spike | `N` / `X`, or the buttons, when the situation calls for them |
+| Menu (stats, settings, controls, sim the rest) | Esc |
+
+**Defense:** the opponent's play is hidden. Pick **Man**, **Zone** or **Blitz** (`1`/`2`/`3`) and the field shows every job: red arrows rush, orange lines are man coverage, blue areas are zones, yellow is the man you control. Press Space or READY when set. Before the snap, click a defender or press Tab to choose who you control. During the play, move him with the arrow keys/WASD or by holding the mouse, and press Space to switch to the defender nearest the ball. You can hand any drive to the simulator with **SIM DRIVE**, or set Settings → Defense to *Simulate* to skip defense entirely.
+
+**On the field, what you see is what happens:**
+- A pass is a real ball in flight. Only a player it actually reaches can catch it, tip it or intercept it. A ball that hits a defender can be picked off, and a tipped or dropped ball stays live until it hits the ground.
+- Players have momentum. How quickly they speed up, stop and cut depends on agility and stamina. Tacklers take angles to cut the runner off. Bodies bump instead of passing through each other.
+- On offense you only choose RUN or PASS. The coordinator calls the play (15+ pass concepts, 8 runs) and its routes show before the snap.
+- Field goals and extra points put full 11-man units on the field. The ball is snapped to the holder, the line holds off the rush, and a rusher who gets a hand on the ball blocks the kick. Waiting too long to kick gives the rush time.
+- The screen stays clear like a TV broadcast. There are no pop-up captions; the score bug at the top shows the down and distance. Jersey numbers and stars show before the snap (Settings can show them during plays too). Hover over a player for his card.
+- Kickoffs and punts are played live. When you're receiving, you control the return man once he has the ball (steer with ↑/↓, juke with SPACE). He fair-catches a punt if the coverage is on top of him and takes a knee on a deep kickoff.
+- The camera follows the ball across and up and down a deeper field. A pass shows only the ball and its shadow, so you read its flight the way you would on TV. When you pull back to throw, the camera slides downfield the farther you pull.
+- Quarters default to 2 minutes of real clock. Change this in Settings.
+- A play is only a safety if the ball carrier is tackled in his own end zone or goes out of bounds there.
+- **Esc** or the **MENU** button opens the game menu: the score, every player's stats this game, settings and controls.
+
+## Files
+- `js/data.js`: teams, colors, cities (cities are flavor text, so edit them freely), names, colleges
+- `js/league.js`: players, seasons, standings, awards, draft, offseason, leaderboards, saving
+- `js/sim.js`: play-by-play simulator
+- `js/game.js`: the playable field: play calls, routes, offense and defense AI, stamina
+- `js/sprites.js`: the pixel art (font, player sprites, portraits, icons)
+- `js/ui.js`: menus, lineups, player cards, leaderboards, awards, Pro Bowl
+
+Saves are stored in the browser's localStorage. Use **Settings → Export Save File** to back yours up.
+
+## Phone and web version
+
+Play it at https://mekeladon.github.io/Overdrive/ (GitHub Pages, served from the `main` branch; there is no build step). When a file changes, raise the `?v=` number in `index.html` so browsers fetch the new version.
+
+The same files also run as a claude.ai artifact.
+
+- `js/platform.js` handles saving. In the artifact the league is stored in your own private cloud area, so phone and computer share one save. Opened as a plain page, it saves in the browser only.
+- On a touch screen the field reshapes to fit the phone: upright (buttons under the field) or sideways (full screen). Drag anywhere to steer, pull back to throw, and use the on-screen JUKE / SWITCH / LOB / SCRAMBLE buttons.
+- A game in progress is saved after every play (`L.live` in the save, plus the small key `ofl_live_v1` between drives). Leaving it, or closing the app, brings you back to the same spot; it cannot be started over or simulated from scratch. A play that was still running is run again, except that a finished kick or an interception stands.
+
+## Ends, full screen and catches
+
+- Teams switch ends every quarter: you go right in quarters 1 and 3 and left in 2 and 4, and your opponent goes the other way. Settings → Field direction can keep you going right all game. The scoreboard arrow shows which way the offense is going.
+- Full screen: the corner button on a touch screen, the menu, the title screen, or F on a keyboard. Browsers that don't allow it (iPhone browsers, for example) show a message.
+- Receivers run through passes that lead them and keep their speed after the catch. They only pull up for a ball that is short, behind them or on a stopping route.
+
+## Clock and penalties
+
+- The game clock runs in real seconds, with no runoffs. After a tackle in bounds it keeps running. Going out of bounds, incomplete passes, scores, changes of possession and penalties stop it until the next snap.
+- The play clock is 20 seconds from the end of each play. Let it run out on offense and it is delay of game.
+- Quarters default to 2 minutes of real clock (Settings → Quarter length).
+- Timeouts: three per team each half (two in overtime), shown as marks under the team name. A timeout only stops the clock until the next snap. The other team uses its own when it is behind late or driving at the end of a half.
+- Players walk back to the line between plays. Kickoffs, safeties and quarter breaks use a short fade.
+- Penalties: false start, encroachment, delay of game, holding, illegal contact, pass interference, face mask, roughing the passer, block in the back. The team that was fouled accepts or declines (keys 1 and 2).
+
+## What you see is what you get
+
+Nothing on the field is decided by a hidden roll. Ratings change what players can do, and chance only affects what they try (an aim, a route to the ball, a grab), which you then see.
+
+- Tackles: square contact brings the runner down, a glancing hit slides off. A juke makes him a smaller target.
+- Catches: decided by where the ball meets the hands. Off the fingertips it pops up and is live.
+- Fumbles: only on violent hits. The ball is live and whoever reaches it first has it.
+- Kicks: good when the ball passes between the posts and over the bar. The green zone is the width of the posts. The rush keeps coming: wait too long (about 2 to 3 seconds) and it reaches the holder and blocks the kick.
+- Fouls: each one is a visible act and is flagged every time (rules are listed above `PEN` in `js/game.js`).
+- At the end of every play a short call says what happened (GAIN OF 12, SACK, TOUCHDOWN), with a second line for a first down, turnover or return.
+
+## Stat cards, milestones and records (`js/feats.js`)
+
+- After a play counts (once any flag is settled), cards show each player whose stats changed: what he just did and his line for the game. The next snap clears them.
+- Milestones: per game, season and career (the lists are at the top of the file).
+- Records: single game and longest play (kept in the save as `gr`, playoffs included), most in a season (from the second season) and career (from the third). The Pro Bowl does not count.
