@@ -845,8 +845,8 @@ const UI = (() => {
       <p><button class="btn alt" data-act="full">FULL SCREEN</button></p>
       <p><label>Movement: <select data-change="move">${opt('keys', s.move || 'keys', 'Arrow keys / WASD')}${opt('mouse', s.move, 'Follow the mouse')}</select></label>
         <br><small>Follow the mouse: your runner or defender heads toward the pointer. A quick click still jukes.</small></p>
-      <p><label>Default pass: <select data-change="passType">${opt('bullet', s.passType || 'bullet', 'Bullet')}${opt('lob', s.passType, 'Lob')}</select></label>
-        <br><small>Press Q or right-click before you throw to switch between a flat bullet and a high lob.</small></p>
+      <p><label>Default pass: <select data-change="passType">${opt('lob', s.passType || 'lob', 'Lob')}${opt('bullet', s.passType, 'Bullet')}</select></label>
+        <br><small>Before you throw, tap the screen, use the on-screen button or press Q to switch between a high lob and a flat bullet.</small></p>
       <p><label>Defense: <select data-change="defense">${opt('play', s.defense || 'play', 'Play defense (control a defender)')}${opt('sim', s.defense, 'Simulate opponent drives')}</select></label>
         <br><small>You can still sim any single drive with the SIM DRIVE button.</small></p>
     </div>

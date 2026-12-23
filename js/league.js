@@ -300,7 +300,7 @@ const League = (() => {
   // ---------------------------------------------------------------- new league
   function newLeague(userTeamId, coachName, season) {
     L = {
-      v: 2, schedV: 2, created: Date.now(), settings: { qlen: 2, qlenV: 3, diff: 'normal', defense: 'play', season: SEASON_LENGTHS.includes(season) ? season : 16 }, pb: null, pbHist: [],
+      v: 2, schedV: 2, created: Date.now(), settings: { qlen: 2, qlenV: 3, diff: 'normal', defense: 'play', passV: 1, season: SEASON_LENGTHS.includes(season) ? season : 16 }, pb: null, pbHist: [],
       user: userTeamId, coach: { name: coachName || 'Coach', w: 0, l: 0, t: 0, pw: 0, pl: 0, titles: [] },
       year: DATA.startYear, phase: 'regular', week: 0,
       teams: DATA.teams.map((t, i) => ({ id: i, ...t, hist: [] })),
@@ -1359,6 +1359,7 @@ const League = (() => {
     if (!o.pbHist) o.pbHist = [];
     if (o.pb === undefined) o.pb = null;
     if (o.draft && !o.draft.orig) o.draft.orig = o.draft.order.slice(0, o.teams.length);
+    if (!o.settings.passV) { delete o.settings.passType; o.settings.passV = 1; } // lobs became the default throw
     if (!o.schedV) { respread(o); o.schedV = 2; }
     for (const id in o.players) {
       const p = o.players[id];

@@ -50,7 +50,7 @@ const Game = (() => {
   let S = null;      // controller state
   const keys = {};
   const ptr = { down: false, x: 0, y: 0, sx: 0, sy: 0, t0: 0, moved: 0, hx: 240, hy: 160, over: false, id: null, touch: false };
-  let touchUI = false, portrait = false, tbKey = '';
+  let touchUI = false, portrait = false, hudIn = 4, tbKey = '';
   const mouseMove = () => { const st = League.state && League.state.settings; return !!(st && st.move === 'mouse') && ptr.over && !ptr.touch; };
 
   // ---------------------------------------------------------------- playbook
@@ -200,15 +200,18 @@ const Game = (() => {
     const vw = window.innerWidth, vh = window.innerHeight, stage = document.getElementById('gameStage'), b = document.body;
     portrait = vh > vw && vw < 700;
     let cw, ch, w = 480, h = 300;
+    // phones have rounded corners: upright, the game starts a little lower; sideways, the scores sit further in
+    const pad = portrait ? 26 : 0;
+    hudIn = !portrait && touchUI ? 34 : 4;
     if (portrait) {
       const dock = 172;
-      cw = vw; ch = Math.max(220, Math.min(vh - dock, vw * 1.4));
+      cw = vw; ch = Math.max(220, Math.min(vh - dock - pad, vw * 1.4));
       w = 320; h = U.clamp(Math.round(w * ch / cw), 188, 448);
     } else if (touchUI) {
       cw = vw; ch = vh; w = U.clamp(Math.round(300 * vw / vh), 400, 700);
     } else { cw = Math.min(vw, (vh - 40) * 1.6); ch = cw / 1.6; }
     b.classList.toggle('g-touch', touchUI); b.classList.toggle('g-port', portrait); b.classList.toggle('g-full', touchUI && !portrait);
-    stage.style.width = cw + 'px'; stage.style.height = (portrait ? vh : ch) + 'px';
+    stage.style.width = cw + 'px'; stage.style.height = (portrait ? vh - pad : ch) + 'px'; stage.style.marginTop = pad + 'px';
     cv.style.height = ch + 'px';
     stage.style.setProperty('--ch', ch + 'px'); stage.style.setProperty('--hud', (21 * ch / h) + 'px');
     if (cv.width !== w || cv.height !== h || W !== w) { W = w; H = h; VCY = 20 + (H - 20) / 2; cv.width = W; cv.height = H; }
@@ -240,12 +243,15 @@ const Game = (() => {
       const k = b.dataset.tb;
       if (k === 'juke') juke();
       else if (k === 'switch') switchDefender();
-      else if (k === 'pass') S.passType = S.passType === 'lob' ? 'bullet' : 'lob';
+      else if (k === 'pass') switchPass();
       else if (k === 'run') { S.qbRun = !S.qbRun; S.aiming = false; }
       else if (k === 'kick') kickStop();
       drawTouchButtons();
     });
   }
+  const switchPass = () => { S.passType = S.passType === 'lob' ? 'bullet' : 'lob'; };
+  // each team has its own sideline all game: yours is the near one (bottom of the screen), theirs the far one
+  const benchY = (e, d) => (e.user ? FW + d : -d);
   function drawTimeoutButton() {
     const el = document.getElementById('toBtn'), on = canTimeout(S.user), key = on ? M.to[S.user] : 0;
     if (el._k === key) return;
@@ -262,6 +268,7 @@ const Game = (() => {
       else if ((S.phase === 'live' && !S.userOff && !S.ret) || onsideLive()) list.push(['switch', 'SWITCH', 'go']);
       else if (S.phase === 'kick' && S.kick && !S.kick.cpu && S.kick.stage === 'hold') list.push(['kick', 'KICK', 'go']);
     }
+    if (!touchUI && !S.paused && myQB()) list.push(['pass', S.passType === 'lob' ? 'LOB [Q]' : 'BULLET [Q]', 'go']);
     const key = list.join('|');
     if (key === tbKey) return;
     tbKey = key;
@@ -543,16 +550,16 @@ const Game = (() => {
         used.add(o);
         Object.assign(e, { x: o.x, y: o.y, vx: o.vx * 0.5, vy: o.vy * 0.5, face: o.face, anim: o.anim });
         if (o.down > 0) { e.down = 9; e.up = U.rand(0.15, 0.6); }
-      } else { e.y = e.hy < C ? -5 : FW + 5; e.x = U.clamp(e.hx + U.rand(-4, 4), -5, 105); }
+      } else { e.y = benchY(e, 5); e.x = U.clamp(e.hx + U.rand(-4, 4), -5, 105); }
       e.wd = Math.hypot(e.hx - e.x, e.hy - e.y);
     }
-    for (const o of old) if (!used.has(o)) { S.off.push(o); o.engBy = null; o.diveT = 0; if (o.down > 0) o.up = U.rand(0.15, 0.6); o.hy = o.y < C ? -6 : FW + 6; }
+    for (const o of old) if (!used.has(o)) { S.off.push(o); o.engBy = null; o.diveT = 0; if (o.down > 0) o.up = U.rand(0.15, 0.6); o.hy = benchY(o, 6); o.run = U.clamp(Math.abs(o.hy - o.y) / 3, 7.5, 13); }
     S.ents = E;
   }
   function walkUp(dt) {
     for (const o of S.off) {
       if (o.up > 0) { o.up -= dt; if (o.up <= 0) o.down = 0; continue; }
-      moveToward(o, o.x, o.hy, 7.5, dt);
+      moveToward(o, o.x, o.hy, o.run, dt);
     }
     S.off = S.off.filter((o) => Math.abs(o.y - o.hy) > 0.6);
     if (S.set) { S.setT += dt; return; }
@@ -566,7 +573,7 @@ const Game = (() => {
       moveToward(e, e.hx, e.hy, U.clamp(e.wd / 2.3, 4.5, 13), dt, 30, true);
     }
     if (S.lineT < 2.4) separate(); // later stragglers slip through instead of getting stuck
-    if (!all && S.lineT < 7) return;
+    if ((!all || S.off.length) && S.lineT < 7) return; // everyone gets off before the snap
     for (const e of S.ents) { e.x = e.hx; e.y = e.hy; e.vx = e.vy = 0; e.down = 0; e.face = e.side === 'O' ? 1 : -1; }
     S.set = true;
   }
@@ -1075,7 +1082,7 @@ const Game = (() => {
     S.t = 0; S.result = null;
     S.carrier = null; S.thrown = false; S.scramble = false; S.handoffDone = false; S.caught = null; S.ret = false; S.pdDone = false;
     S.readT = U.rand(1.4, 2.6); S.nextRead = 0; S.qbRun = false;
-    S.passType = (League.state.settings.passType === 'lob') ? 'lob' : 'bullet';
+    S.passType = League.state.settings.passType === 'bullet' ? 'bullet' : 'lob';
     if (S.play.type === 'run') S.runHoleY = U.clamp(C + S.play.hole * (S.flip ? -1 : 1), 3, FW - 3);
     S.ball = { state: 'held', holder: S.qb, x: S.qb.x, y: S.qb.y, z: 0, snapX: S.los, age: 0 };
     if (S.play.type === 'run') {
@@ -2976,7 +2983,7 @@ const Game = (() => {
     }
     if (S.phase === 'kick' && (k === ' ' || k === 'enter')) { kickStop(); return; }
     if (S.phase === 'kick') return;
-    if (S.phase === 'live' && k === 'q' && S.userOff && !S.thrown && S.play && S.play.type === 'pass') { S.passType = S.passType === 'lob' ? 'bullet' : 'lob'; return; }
+    if (S.phase === 'live' && k === 'q' && S.userOff && !S.thrown && S.play && S.play.type === 'pass') { switchPass(); return; }
     if (S.phase === 'live') {
       if (S.ret ? (!S.userOff && k === ' ') : (S.userOff && k === ' ')) juke();
       else if (!S.ret && !S.userOff && (k === ' ' || k === 'tab')) switchDefender();
@@ -2996,7 +3003,7 @@ const Game = (() => {
     const p = canvasPos(e);
     hideTip();
     if (e.button === 2) {
-      if (S.phase === 'live' && S.userOff && !S.thrown && S.play && S.play.type === 'pass') S.passType = S.passType === 'lob' ? 'bullet' : 'lob';
+      if (S.phase === 'live' && S.userOff && !S.thrown && S.play && S.play.type === 'pass') switchPass();
       return;
     }
     ptr.down = true; ptr.x = ptr.sx = p.x; ptr.y = ptr.sy = p.y; ptr.t0 = performance.now(); ptr.moved = 0;
@@ -3035,6 +3042,10 @@ const Game = (() => {
     if (!ptr.down || (e && e.pointerId !== ptr.id)) return;
     if (!active) { ptr.down = false; return; }
     ptr.down = false;
+    if (myQB() && performance.now() - ptr.t0 < 250 && ptr.moved < 8) { // a quick tap switches between lob and bullet
+      S.aiming = false; S.timeScale = 1;
+      return switchPass();
+    }
     if (S.aiming) {
       if (S.phase === 'live' && !S.thrown && !S.carrier) throwBall();
       S.aiming = false; S.timeScale = 1;
@@ -3158,7 +3169,7 @@ const Game = (() => {
       <label>Game speed ${sel('gameSpeed', st.gameSpeed || 'normal', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']])}</label>
       <label>Passing controls ${sel('aim', st.aim || 'sling', [['sling', 'Slingshot (pull back)'], ['direct', 'Direct (drag to target)']])}</label>
       <label>Movement ${sel('move', st.move || 'keys', [['keys', 'Arrow keys / WASD'], ['mouse', 'Follow the mouse']])}</label>
-      <label>Default pass ${sel('passType', st.passType || 'bullet', [['bullet', 'Bullet'], ['lob', 'Lob']])}</label>
+      <label>Default pass ${sel('passType', st.passType || 'lob', [['lob', 'Lob'], ['bullet', 'Bullet']])}</label>
       <label>Field direction ${sel('sides', st.sides || 'switch', [['switch', 'Switch ends every quarter'], ['fixed', 'I always go right']])}</label>
       <label>Player labels ${sel('labels', st.labels === 'all' || st.labels === 'off' ? st.labels : 'presnap', [['presnap', 'Numbers + stars before the snap'], ['all', 'Numbers during plays too'], ['off', 'Off']])}</label>
       <label>Defense ${sel('defense', st.defense || 'play', [['play', 'Play defense'], ['sim', 'Simulate opponent drives']])}</label>
@@ -3166,7 +3177,7 @@ const Game = (() => {
   }
   function touchHelp() {
     return `<b>OFFENSE:</b> tap RUN or PASS, then SNAP.<br>
-      <b>PASS:</b> ${S.slingshot ? 'touch the field and pull BACK like a slingshot, let go to throw' : 'touch and drag to the target, let go to throw'}. The BULLET / LOB button switches the throw. Aim behind the QB and let go to tuck the ball and run. SCRAMBLE lets you move the QB and still throw.<br>
+      <b>PASS:</b> ${S.slingshot ? 'touch the field and pull BACK like a slingshot, let go to throw' : 'touch and drag to the target, let go to throw'}. Throws are lobs. Tap the screen or the LOB button to switch to a bullet. Aim behind the QB and let go to tuck the ball and run. SCRAMBLE lets you move the QB and still throw.<br>
       <b>RUNNING AND RETURNS:</b> he runs forward by himself. Drag a thumb anywhere on the field to steer. Tap or press JUKE to juke.<br>
       <b>DEFENSE:</b> tap a defender to control him, pick MAN, ZONE or BLITZ to see everyone's job, then READY. Drag to move, SWITCH to change to the nearest man.<br>
       <b>TIMEOUTS:</b> three each half. Tap TIMEOUT between plays while the clock is running to stop it.<br>
@@ -3180,7 +3191,7 @@ const Game = (() => {
     if (touchUI) return `<div class="ov-help">${touchHelp()}</div>`;
     return `<div class="ov-help">
       <b>BEFORE THE SNAP (OFFENSE):</b> RUN [1] or PASS [2] · P punt · K field goal · SPACE / ENTER snaps.<br>
-      <b>PASSING:</b> ${S.slingshot ? 'press anywhere and pull BACK like a slingshot, release to throw' : 'press and drag to the target, release to throw'}. <b>Q</b> or right-click switches between a flat <b>BULLET</b> and a high <b>LOB</b>. Only a player the ball actually reaches can catch it, tip it or pick it off. Arrow keys / WASD scramble.<br>
+      <b>PASSING:</b> ${S.slingshot ? 'press anywhere and pull BACK like a slingshot, release to throw' : 'press and drag to the target, release to throw'}. Throws are high <b>LOBS</b>; click once, press <b>Q</b> or use the LOB button to switch to a flat <b>BULLET</b>. Only a player the ball actually reaches can catch it, tip it or pick it off. Arrow keys / WASD scramble.<br>
       <b>SCRAMBLE:</b> aim behind the QB and release: he tucks the ball and becomes a runner.<br>
       <b>RUNNING:</b> ↑/↓ or W/S (or hold the mouse above/below the runner; with <i>Movement: Follow the mouse</i> he runs toward the pointer) to steer · ← to slow / cut back (→ when you are going left) · SPACE or a quick tap to juke.<br>
       <b>DEFENSE:</b> click a defender or press TAB to pick who you control, then MAN / ZONE / BLITZ (1/2/3) to see the jobs (red = rush, orange = man, blue = zone, yellow = yours) and SPACE when ready. Move with arrows / WASD or hold the mouse. SPACE switches to the defender nearest the ball. After an interception you run it back the other way.<br>
@@ -3759,8 +3770,8 @@ const Game = (() => {
       }
     };
     const live = S.phase === 'presnap' || S.phase === 'live' || S.phase === 'dead' || S.phase === 'punt' || S.phase === 'flag';
-    box(4, u, M ? M.score[S.user] : 0, live && S.userOff, M ? M.to[S.user] : 0);
-    box(W - 96, o, M ? M.score[S.opp] : 0, live && !S.userOff, M ? M.to[S.opp] : 0);
+    box(hudIn, u, M ? M.score[S.user] : 0, live && S.userOff, M ? M.to[S.user] : 0);
+    box(W - 92 - hudIn, o, M ? M.score[S.opp] : 0, live && !S.userOff, M ? M.to[S.opp] : 0);
     if (M) {
       const q = M.quarter > 4 ? 'OT' : 'Q' + M.quarter;
       const pcOn = ['presnap', 'dead', 'choice', 'flag'].includes(S.phase) || (S.phase === 'kick' && S.kick.stage === 'set') || (S.phase === 'punt' && S.punt.stage === 'set');
