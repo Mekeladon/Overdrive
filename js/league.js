@@ -1189,14 +1189,22 @@ const League = (() => {
     save();
     return null;
   }
-  function releasePlayer(pid) {
+  // Can he be cut? { err } if not. { rep } is the free agent who has to take his place when the team would be short without him.
+  function cutCheck(pid) {
     const p = L.players[pid];
-    if (!p || p.st !== 'A') return 'Not on a roster.';
-    const tid = p.team;
-    const cnt = roster(tid).filter((x) => x.pos === p.pos).length;
-    if (cnt <= DATA.positions[p.pos].start) return `You need at least ${DATA.positions[p.pos].start} ${p.pos} on the roster.`;
+    if (!p || p.st !== 'A') return { err: 'Not on a roster.' };
+    if (L.live) return { err: 'Finish your game in progress before cutting a player.' };
+    if (roster(p.team).filter((x) => x.pos === p.pos).length > DATA.positions[p.pos].start) return {};
+    const rep = freeAgents().find((x) => x.pos === p.pos && !x.inj);
+    return rep ? { rep } : { err: `You need at least ${DATA.positions[p.pos].start} ${p.pos} on the roster, and there are no free agents to replace him.` };
+  }
+  function releasePlayer(pid) {
+    const { err, rep } = cutCheck(pid);
+    if (err) return err;
+    const p = L.players[pid], tid = p.team;
     p.st = 'FA'; p.team = null; p.fy = 0;
     if (tid === L.user) news(`The ${teamName(tid)} release ${p.pos} ${p.fn} ${p.ln}.`);
+    if (rep) signFA(rep.id, tid);
     save();
     return null;
   }
@@ -1422,7 +1430,7 @@ const League = (() => {
     standings, confStandings, recordGame, setLive, liveGame, findGame, currentGames, userGame, simRemainingCurrent, simToEndOfRegular, advance,
     draftAvailable, onClock, draftPlayer, cpuDraftUntilUser, autoDraftAll, cpuPickFor,
     teamPicks, pickSpot, assetName, owns, tradeClosed, tradeProblem, evalTrade, askFor, makeTrade, cpuTrade, teamNeeds, offers, findOffers, acceptOffer, declineOffer, startDraft, playerValue, pickOwner,
-    freeAgents, signFA, releasePlayer, startNewSeason, careerLine, legacyScore, leaders, lineFor, news,
+    freeAgents, signFA, cutCheck, releasePlayer, startNewSeason, careerLine, legacyScore, leaders, lineFor, news,
     winner, loser,
   };
 })();

@@ -3415,7 +3415,7 @@ const Game = (() => {
   function hurtList() {
     const out = Object.keys(M.inj).filter((id) => !(M.inj[id].back <= M.pl)).map((id) => ({ p: League.player(id), h: M.inj[id] })).filter((x) => x.p);
     if (!out.length) return '';
-    return `<h3>INJURIES</h3><table class="tbl">${out.map(({ p, h }) => `<tr><td>${U.esc(League.team(side(p.id) === null ? p.team : side(p.id)).abbr)}</td><td>${p.pos} ${U.esc(p.fn[0] + '. ' + p.ln)}</td><td>${hurtTxt(h)}</td></tr>`).join('')}</table>`;
+    return `<h3>INJURIES</h3><table class="tbl">${out.map(({ p, h }) => `<tr class="${p.team === League.state.user ? 'me' : ''}"><td>${U.esc(League.team(side(p.id) === null ? p.team : side(p.id)).abbr)}</td><td>${p.pos} ${U.esc(p.fn[0] + '. ' + p.ln)}</td><td>${hurtTxt(h)}</td></tr>`).join('')}</table>`;
   }
   // which side of this game a player is on
   const sideCache = {};
@@ -3447,7 +3447,7 @@ const Game = (() => {
         if (b.pnt) parts.push(`${b.pnt} punts, ${(b.pny / b.pnt).toFixed(1)} avg`);
         if (!parts.length) continue;
         const w = (b.py || 0) + (b.ry || 0) + (b.rcy || 0) + ((b.tkl || 0) + (b.sck || 0) * 3 + (b.dint || 0) * 5) * 8;
-        rows.push({ w, html: `<tr><td>#${p.num} ${U.esc(p.fn[0] + '. ' + p.ln)}</td><td>${p.pos}</td><td class="stars">${'★'.repeat(Math.floor(League.stars(p.ovr)))}</td><td>${parts.join(' · ')}</td></tr>` });
+        rows.push({ w, html: `<tr class="${p.team === League.state.user ? 'me' : ''}"><td>#${p.num} ${U.esc(p.fn[0] + '. ' + p.ln)}</td><td>${p.pos}</td><td class="stars">${'★'.repeat(Math.floor(League.stars(p.ovr)))}</td><td>${parts.join(' · ')}</td></tr>` });
       }
       rows.sort((a, b) => b.w - a.w);
       const t = League.team(tid);

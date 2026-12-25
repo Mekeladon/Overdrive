@@ -7,9 +7,9 @@ const UI = (() => {
   let tab = 'home';
   let pickTeam = 0, newLen = 16;
   const st = {
-    teamView: null, teamSub: 'lineup', depthEdit: false, depthSel: null,
+    teamView: null, teamSub: 'lineup', depthEdit: false, cutMode: false, depthSel: null,
     lead: { cat: 'py', season: null, scope: 'ALL', po: false, active: false, limit: 50 },
-    schedWeek: null, draftPos: 'ALL', faPos: 'ALL', allYear: null, apTeam: 'AP1', pbSide: null,
+    schedWeek: null, draftPos: 'ALL', faPos: 'ALL', draftSort: 'best', faSort: 'ovr', allYear: null, apTeam: 'AP1', pbSide: null,
     card: { pid: null, tab: 'stats' }, tr: { tid: null, give: [], get: [], pos: { give: 'ALL', get: 'ALL' }, side: 'get', msg: '' },
   };
 
@@ -20,7 +20,8 @@ const UI = (() => {
   const has = (v) => v !== null && v !== undefined;
   const logo = (tid, cls = 'logo') => `<img class="px ${cls}" src="${Sprites.teamLogoURL(tid)}" alt="">`;
   const pname = (p) => `${p.fn} ${p.ln}`;
-  const plink = (p, short) => p ? `<span class="clk" data-player="${p.id}">${esc(short ? p.fn[0] + '. ' + p.ln : pname(p))}</span>` : '—';
+  const isMine = (p) => !!p && p.st === 'A' && p.team === LS().user; // on your team right now: stands out in every list
+  const plink = (p, short) => p ? `<span class="clk${isMine(p) ? ' mine' : ''}" data-player="${p.id}">${esc(short ? p.fn[0] + '. ' + p.ln : pname(p))}</span>` : '—';
   const tlink = (tid, full) => `<span class="clk" data-team="${tid}">${esc(full ? T(tid).city + ' ' + T(tid).name : T(tid).name)}</span>`;
   const mini = (p) => `<img class="px mini" src="${Sprites.portraitURL(p)}" alt="">`;
   const teamOf = (p) => (has(p.team) ? p.team : p.lastTeam);
@@ -88,7 +89,7 @@ const UI = (() => {
     if (p.inj) tags.push(`<span class="tag hurt">OUT ${p.inj.w}W</span>`);
     if (p.exp === 0 && p.st === 'A') tags.push('<span class="tag">R</span>');
     if (p.st === 'R') tags.push(p.hof ? '<span class="tag gold">HOF</span>' : '<span class="tag">RET</span>');
-    return `<div class="pc ${o.cls || ''} ${o.sel ? 'sel' : ''}" ${attr} style="--c1:${t.c1};--c2:${t.c2};--tx:${textOn(t.c1)}">
+    return `<div class="pc ${o.cls || ''} ${isMine(p) ? 'mine' : ''} ${o.sel ? 'sel' : ''}" ${attr} style="--c1:${t.c1};--c2:${t.c2};--tx:${textOn(t.c1)}">
       <div class="pc-top"><span class="pc-pos">${esc(o.slot || p.pos)}</span><span class="pc-num">${p.num ? '#' + p.num : ''}</span></div>
       <div class="pc-por"><img class="px" src="${Sprites.portraitURL(p)}" alt=""><div class="pc-ovr">${ovr}</div>${tags.length ? `<div class="pc-tags">${tags.join('')}</div>` : ''}</div>
       <div class="pc-name">${esc(p.fn[0] + '. ' + p.ln)}</div>
@@ -120,18 +121,19 @@ const UI = (() => {
     const tid = LS().user, now = League.returner(tid);
     $modal().innerHTML = `<div class="modal-box"><button class="btn sm warn modal-close" data-act="closemodal">✕</button><div class="card-body">
       <h2>CHOOSE YOUR RETURN MAN</h2><p class="muted">He fields kickoffs and punts, and you run with him. Speed and agility matter most. Fastest players first; starters can do it too, but they tire sooner.</p>
-      <div class="card-row">${League.returnMen(tid).map((p) => pcard(p, { cls: 'sm', act: 'setret', sel: now && now.id === p.id, line: `SPD ${p.a.spd} · AGI ${p.a.agi}<br>STA ${p.a.sta}` })).join('')}</div></div></div>`;
+      <div class="card-row own">${League.returnMen(tid).map((p) => pcard(p, { cls: 'sm', act: 'setret', sel: now && now.id === p.id, line: `SPD ${p.a.spd} · AGI ${p.a.agi}<br>STA ${p.a.sta}` })).join('')}</div></div></div>`;
     $modal().classList.remove('hidden');
   }
 
   // ================================================================ Madden-style lineup (formation of cards)
-  // d = depth object {QB:[...], ...}. opts: { edit, line(p), team(p) }
+  // d = depth object {QB:[...], ...}. opts: { edit, cut, line(p), team(p) }
+  const cutBtn = (p) => `<button class="btn sm warn" data-act="release" data-pid="${p.id}">CUT</button>`;
   function lineup(d, opts = {}) {
     const card = (p, slot) => {
       if (!p) return `<div class="pc sm empty"><div class="pc-top"><span class="pc-pos">${slot}</span></div><div class="pc-empty">EMPTY</div></div>`;
       return pcard(p, {
         slot, cls: 'sm', line: opts.line ? opts.line(p) : statShort(p, p.s[LS().year]),
-        act: opts.edit ? 'depthpick' : null, sel: opts.edit && st.depthSel === p.id, team: opts.team ? opts.team(p) : undefined,
+        act: opts.edit ? 'depthpick' : null, sel: opts.edit && st.depthSel === p.id, team: opts.team ? opts.team(p) : undefined, actions: opts.cut ? cutBtn(p) : '',
       });
     };
     const cell = (c, r, html) => `<div class="cell" style="grid-column:${c};grid-row:${r}">${html}</div>`;
@@ -162,7 +164,7 @@ const UI = (() => {
       if (!rest.length) continue;
       html += `<div class="res-group"><div class="rg-h">${pos}</div><div class="card-row">${rest.map((p) => pcard(p, {
         cls: 'sm', line: statShort(p, p.s[LS().year]), act: opts.edit ? 'depthpick' : null, sel: opts.edit && st.depthSel === p.id,
-        actions: opts.edit && opts.cut ? `<button class="btn sm warn" data-act="release" data-pid="${p.id}">CUT</button>` : '',
+        actions: opts.cut ? cutBtn(p) : '',
       })).join('')}</div></div>`;
     }
     return html || '<p class="muted">No reserves.</p>';
@@ -441,7 +443,7 @@ const UI = (() => {
         ${lv ? '' : `<button class="btn go big" data-act="playpb">▶ PLAY PRO BOWL</button>
         <button class="btn alt big" data-act="simpb">SIM PRO BOWL</button>`}
       </div>
-      ${mine.length ? `<div class="panel"><h2>YOUR PRO BOWLERS (${mine.length})</h2><div class="card-row">${mine.map((p) => pcard(p, { line: statShort(p, p.s[L.year]) })).join('')}</div></div>` : ''}
+      ${mine.length ? `<div class="panel own"><h2>YOUR PRO BOWLERS (${mine.length})</h2><div class="card-row">${mine.map((p) => pcard(p, { line: statShort(p, p.s[L.year]) })).join('')}</div></div>` : ''}
       <div class="tabs">${['PBW', 'PBE'].map((s) => `<button data-act="pbside" data-side="${s}" class="${side === s ? 'on' : ''}">${esc(T(s).name.toUpperCase())}</button>`).join('')}</div>
       <div class="panel" style="border-top:6px solid ${pbt.c1}"><h2>${esc(pbt.name.toUpperCase())} — STARTERS</h2>${lineup(League.depth(side), { ret: League.returner(side) })}
         <h3 class="lu-h">RESERVES</h3>${reserves(League.depth(side))}</div>
@@ -486,6 +488,7 @@ const UI = (() => {
       <div class="center"><button class="btn go big" data-act="todraft">GO TO THE ${y + 1} DRAFT ▶</button></div>`;
   }
 
+  const sortSel = (key, now, opts) => `<select data-change="${key}" aria-label="Sort by">${opts.map(([v, n]) => `<option value="${v}" ${v === now ? 'selected' : ''}>SORT: ${n}</option>`).join('')}</select>`;
   function draftRoom() {
     const L = LS();
     const d = L.draft;
@@ -494,7 +497,9 @@ const UI = (() => {
     const nTeams = L.teams.length;
     let avail = League.draftAvailable();
     if (st.draftPos !== 'ALL') avail = avail.filter((p) => p.pos === st.draftPos);
-    avail.sort((a, b) => (b.scout * 0.7 + b.spot * 0.3) - (a.scout * 0.7 + a.spot * 0.3));
+    // only what the scouts see, never his true rating
+    const board = (p) => p.scout * 0.7 + p.spot * 0.3, by = { best: board, ovr: (p) => p.scout, pot: (p) => p.spot }[st.draftSort];
+    avail.sort((a, b) => by(b) - by(a) || board(b) - board(a));
     const myPicks = d.order.map((t, i) => (t === L.user ? i + 1 : null)).filter((x) => x && x > d.pick);
     const cnt = {};
     for (const p of League.roster(L.user)) cnt[p.pos] = (cnt[p.pos] || 0) + 1;
@@ -510,6 +515,7 @@ const UI = (() => {
             <div class="filters">
               <h2 style="margin:0 12px 0 0">PROSPECTS</h2>
               <select data-change="draftPos">${['ALL', ...DATA.posOrder].map((p) => `<option ${p === st.draftPos ? 'selected' : ''}>${p}</option>`).join('')}</select>
+              ${sortSel('draftSort', st.draftSort, [['best', 'BEST AVAILABLE'], ['ovr', 'OVERALL'], ['pot', 'POTENTIAL']])}
               ${!userOn ? '<button class="btn" data-act="draftsim">SIM TO MY PICK</button>' : ''}
               ${ct ? `<button class="btn" data-act="tradeasset" data-tid="${clock}" data-k="k${d.year}-${Math.floor(d.pick / nTeams) + 1}-${d.orig[d.pick % nTeams]}">${userOn ? 'TRADE THIS PICK' : 'TRADE FOR THIS PICK'}</button>` : ''}
               <button class="btn alt" data-act="draftauto">AUTO-DRAFT REST</button>
@@ -594,18 +600,19 @@ const UI = (() => {
           ${!isUser ? `<button class="btn" data-act="tradewith" data-tid="${tid}">TRADE WITH THEM</button> <button class="btn alt" data-act="teamsback">◀ ALL TEAMS</button>` : ''}
         </div></div>
       <div class="tabs">${subs.map(([k, n]) => `<button data-act="teamsub" data-sub="${k}" class="${st.teamSub === k ? 'on' : ''}">${n}</button>`).join('')}</div>
-      <div class="panel">${body}</div>`;
+      <div class="panel ${isUser && st.teamSub !== 'franchise' ? 'own' : ''}">${body}</div>`;
   }
 
   function depthChart(tid, isUser) {
     const d = League.depth(tid);
-    const edit = isUser && st.depthEdit;
+    const edit = isUser && st.depthEdit, cut = isUser && st.cutMode;
     const sel = edit && st.depthSel ? League.player(st.depthSel) : null;
     const tools = isUser ? `<div class="filters">
         <button class="btn ${edit ? 'gold' : ''}" data-act="depthedit">${edit ? 'DONE EDITING' : 'EDIT DEPTH CHART'}</button>
+        <button class="btn warn" data-act="cutmode">${cut ? 'DONE CUTTING' : 'CUT PLAYERS'}</button>
         <button class="btn sm alt" data-act="resetdepth">AUTO DEPTH CHART</button>
-        <span class="muted">${League.roster(tid).length}/${DATA.rosterMax} players${edit ? (sel ? ` · Selected <b class="gold">${esc(sel.pos + ' ' + sel.ln)}</b> — click another ${sel.pos} to swap them.` : ' · Click a player, then another player at the same position to swap them.') : ' · Click any card for the full player card.'}</span></div>` : `<p class="muted">${League.roster(tid).length} players · Click any card for the full player card.</p>`;
-    return `${tools}${lineup(d, { edit, ret: League.returner(tid, d), pickRet: isUser })}<h3 class="lu-h">RESERVES</h3>${reserves(d, { edit, cut: isUser })}`;
+        <span class="muted">${League.roster(tid).length}/${DATA.rosterMax} players${edit ? (sel ? ` · Selected <b class="gold">${esc(sel.pos + ' ' + sel.ln)}</b> — click another ${sel.pos} to swap them.` : ' · Click a player, then another player at the same position to swap them.') : cut ? ' · Press CUT on a card to let him go.' : ' · Click any card for the full player card.'}</span></div>` : `<p class="muted">${League.roster(tid).length} players · Click any card for the full player card.</p>`;
+    return `${tools}${lineup(d, { edit, cut, ret: League.returner(tid, d), pickRet: isUser })}<h3 class="lu-h">RESERVES</h3>${reserves(d, { edit, cut })}`;
   }
 
   function rosterTable(tid, isUser) {
@@ -618,7 +625,7 @@ const UI = (() => {
         const starter = i < DATA.positions[pos].start;
         html += `<tr class="${starter ? '' : 'muted'}"><td>${p.num}</td><td>${mini(p)}${plink(p)}${starter ? '<span class="tag grn">ST</span>' : ''}${p.exp === 0 ? '<span class="tag">R</span>' : ''}</td>
           <td>${p.pos}</td><td class="num">${p.age}</td><td class="num"><b>${p.ovr}</b></td><td>${starsHTML(p.ovr)}</td><td>${League.potGrade(p)}</td><td class="num">${p.a.sta}</td><td>${keyAttrs(p)}</td><td><small>${statSummary(p, p.s[year])}</small></td>
-          ${isUser ? `<td><button class="btn sm warn" data-act="release" data-pid="${p.id}">CUT</button></td>` : ''}</tr>`;
+          ${isUser ? `<td>${cutBtn(p)}</td>` : ''}</tr>`;
       });
     }
     return html + '</table></div>';
@@ -729,7 +736,7 @@ const UI = (() => {
       <div class="scroll-x"><table class="tbl"><tr><th>#</th><th>PLAYER</th><th>POS</th><th>TEAM</th><th class="num">GP</th><th class="num">${esc(res.cat.label.toUpperCase())}</th><th>DETAIL</th></tr>
       ${rows.map((r, i) => {
         const tid = teamOfRow(r);
-        const me = r.p.team === L.user && r.p.st === 'A';
+        const me = isMine(r.p);
         const status = r.p.st === 'R' ? (r.p.hof ? '<span class="tag gold">HOF</span>' : '<span class="tag">RET</span>') : r.p.st === 'FA' ? '<span class="tag">FA</span>' : '';
         return `<tr class="${me ? 'me' : ''}"><td>${i + 1}</td><td>${mini(r.p)}${plink(r.p)}${status}</td><td>${r.p.pos}</td>
           <td>${has(tid) ? logo(tid) + T(tid).abbr : '—'}</td><td class="num">${r.s.gp || 0}</td><td class="num gold"><b>${res.cat.f(r.v)}</b></td><td><small>${esc(res.cat.extra ? res.cat.extra(r.s) : '')}</small></td></tr>`;
@@ -773,12 +780,15 @@ const UI = (() => {
     const L = LS();
     let fa = League.freeAgents();
     if (st.faPos !== 'ALL') fa = fa.filter((p) => p.pos === st.faPos);
+    if (st.faSort === 'pot') fa.sort((a, b) => b.pot - a.pot || b.ovr - a.ovr); // they come sorted by overall
     const n = League.roster(L.user).length;
     return `<div class="panel"><h2>FREE AGENTS</h2>
       <div class="filters"><select data-change="faPos">${['ALL', ...DATA.posOrder].map((p) => `<option ${p === st.faPos ? 'selected' : ''}>${p}</option>`).join('')}</select>
-      <span class="muted">Your roster: ${n}/${DATA.rosterMax}. Free agents can be signed at any time.</span></div>
+      ${sortSel('faSort', st.faSort, [['ovr', 'OVERALL'], ['pot', 'POTENTIAL']])}
+      <span class="muted">Your roster: ${n}/${DATA.rosterMax}. ${n >= DATA.rosterMax ? 'Cut someone to make room.' : 'Free agents can be signed at any time.'}</span>
+      <button class="btn sm warn" data-act="gocut">CUT PLAYERS</button></div>
       <div class="card-grid">${fa.slice(0, 80).map((p) => pcard(p, {
-        line: `AGE ${p.age} · ${keyAttrs(p)}`,
+        line: `AGE ${p.age} · POT <b class="gold">${League.potGrade(p)}</b><br>${keyAttrs(p)}`,
         actions: `<button class="btn sm go" data-act="sign" data-pid="${p.id}" ${n >= DATA.rosterMax ? 'disabled' : ''}>SIGN</button>`,
       })).join('') || '<p class="muted">No free agents available.</p>'}</div></div>`;
   }
@@ -799,7 +809,7 @@ const UI = (() => {
     if (!list.length) return '';
     const item = (k) => {
       const p = k[0] === 'p' ? League.player(k.slice(1)) : null;
-      return p ? `<button class="tr-chip" data-player="${p.id}">${mini(p)}${p.pos} ${esc(p.fn[0] + '. ' + p.ln)} <b>${p.ovr}</b> <small>AGE ${p.age} · POT ${League.potGrade(p)}</small></button>`
+      return p ? `<button class="tr-chip ${isMine(p) ? 'mine' : ''}" data-player="${p.id}">${mini(p)}${p.pos} ${esc(p.fn[0] + '. ' + p.ln)} <b>${p.ovr}</b> <small>AGE ${p.age} · POT ${League.potGrade(p)}</small></button>`
         : `<span class="tr-chip still">${esc(League.assetName(k))}</span>`;
     };
     return `<div class="panel"><h2>TRADE OFFERS</h2>${list.map((o) => `<div class="offer" style="--c1:${T(o.t).c1}">
@@ -835,7 +845,7 @@ const UI = (() => {
       return `<div class="col ${tr.side === side ? '' : 'tr-off'}"><div class="panel" style="border-top:6px solid ${T(tid).c1}"><h2>${title}</h2>
         <h3>DRAFT PICKS</h3><div class="tr-picks">${picks.map((x) => `<button class="tr-pick ${list.includes(x.key) ? 'on' : ''}" data-act="trpick" data-side="${side}" data-k="${x.key}"><b>${x.y} ${['', '1ST', '2ND', '3RD', '4TH'][x.r]}</b><small>${x.n ? 'PICK #' + x.n : 'ROUND ' + x.r}${x.t !== tid ? ' · FROM ' + T(x.t).abbr : ''}</small></button>`).join('') || '<p class="muted">No picks left.</p>'}</div>
         <h3>PLAYERS</h3><div class="filters"><select data-change="trPos" data-side="${side}">${['ALL', ...DATA.posOrder].map((q) => `<option ${q === pos ? 'selected' : ''}>${q}</option>`).join('')}</select><span class="muted">${League.roster(tid).length}/${DATA.rosterMax} players</span></div>
-        <div class="card-row">${ps.map((p) => pcard(p, { cls: 'sm', act: 'trplayer', sel: list.includes(keyP(p)), line: `AGE ${p.age} · POT ${League.potGrade(p)}`, actions: `<button class="btn sm alt" data-act="trinfo" data-pid="${p.id}">INFO</button>` })).join('')}</div></div></div>`;
+        <div class="card-row own">${ps.map((p) => pcard(p, { cls: 'sm', act: 'trplayer', sel: list.includes(keyP(p)), line: `AGE ${p.age} · POT ${League.potGrade(p)}`, actions: `<button class="btn sm alt" data-act="trinfo" data-pid="${p.id}">INFO</button>` })).join('')}</div></div></div>`;
     };
     return `${offersPanel()}<div class="panel" id="trBuild"><h2>TRADES</h2>
         <div class="filters"><label>Trade with <select data-change="trTeam">${L.teams.filter((t) => t.id !== L.user).map((t) => `<option value="${t.id}" ${t.id === tr.tid ? 'selected' : ''}>${esc(t.city + ' ' + t.name)}</option>`).join('')}</select></label>
@@ -945,7 +955,7 @@ const UI = (() => {
           <div><span>Potential:</span> ${p.st === 'P' ? '?' : League.potGrade(p)}</div>
           <div><span>Stamina:</span> ${p.st === 'P' ? '?' : p.a.sta}</div>
         </div>
-        ${p.st === 'A' && !League.tradeClosed() ? `<p><button class="btn sm" data-act="tradeasset" data-tid="${p.team}" data-k="${keyP(p)}">${p.team === L.user ? 'OFFER IN A TRADE' : 'TRADE FOR HIM'}</button></p>` : ''}
+        ${p.st === 'A' && (isMine(p) || !League.tradeClosed()) ? `<p>${League.tradeClosed() ? '' : `<button class="btn sm" data-act="tradeasset" data-tid="${p.team}" data-k="${keyP(p)}">${p.team === L.user ? 'OFFER IN A TRADE' : 'TRADE FOR HIM'}</button>`} ${isMine(p) ? '<button class="btn sm warn" data-act="release" data-pid="' + p.id + '">CUT PLAYER</button>' : ''}</p>` : ''}
         <h3>CHAMPIONSHIP RINGS</h3>
         <div class="trophy-case rings">${rings || `<span class="empty">No ${DATA.bowlName} rings yet.</span>`}${pbRings ? `<div class="ring-sep"></div>${pbRings}` : ''}</div>
         <h3>AWARDS</h3>
@@ -1189,7 +1199,7 @@ const UI = (() => {
     },
     teamsub: (el) => { st.teamSub = el.dataset.sub; render(); },
     teamsback: () => { st.teamView = null; st.teamSub = 'lineup'; render(); },
-    depthedit: () => { st.depthEdit = !st.depthEdit; st.depthSel = null; render(); },
+    depthedit: () => { st.depthEdit = !st.depthEdit; st.cutMode = false; st.depthSel = null; render(); },
     depthpick: (el) => {
       const L = LS();
       const pid = +el.dataset.pid;
@@ -1203,10 +1213,16 @@ const UI = (() => {
     resetdepth: () => { League.resetDepth(LS().user); League.save(); st.depthSel = null; render(); },
     release: (el) => {
       const p = League.player(+el.dataset.pid);
-      Dialog.ask(`Release ${p.pos} ${pname(p)}? He will become a free agent.`, () => {
-        const err = League.releasePlayer(p.id); if (err) Dialog.tell(err); st.depthSel = null; render();
-      }, 'RELEASE', 'warn');
+      const { err, rep } = League.cutCheck(p.id);
+      if (err) return Dialog.tell(err);
+      const need = DATA.positions[p.pos].start;
+      Dialog.ask(`Cut ${p.pos} ${pname(p)} (${p.ovr} overall, age ${p.age})? He becomes a free agent and any team can sign him.${rep ? ` You need at least ${need} ${p.pos}, so free agent ${pname(rep)} (${rep.ovr} overall) will be signed to replace him.` : ''}`, () => {
+        const e = League.releasePlayer(p.id); if (e) Dialog.tell(e);
+        st.depthSel = null; closeModal(); render();
+      }, 'CUT', 'warn');
     },
+    gocut: () => { tab = 'roster'; st.teamSub = 'lineup'; st.cutMode = true; st.depthEdit = false; st.depthSel = null; render(); window.scrollTo(0, 0); },
+    cutmode: () => { st.cutMode = !st.cutMode; st.depthEdit = false; st.depthSel = null; render(); },
     sign: (el) => { const err = League.signFA(+el.dataset.pid, LS().user); if (err) Dialog.tell(err); render(); },
     trpick: (el) => { toggleAsset(el.dataset.side, el.dataset.k); render(); },
     trplayer: (el) => { const p = League.player(+el.dataset.pid); toggleAsset(p.team === LS().user ? 'give' : 'get', keyP(p)); render(); },
@@ -1261,6 +1277,8 @@ const UI = (() => {
     switch (key) {
       case 'draftPos': st.draftPos = val; break;
       case 'faPos': st.faPos = val; break;
+      case 'draftSort': st.draftSort = val; break;
+      case 'faSort': st.faSort = val; break;
       case 'trPos': st.tr.pos[el.dataset.side] = val; break;
       case 'trTeam': Object.assign(st.tr, { tid: +val, get: [], msg: '' }); break;
       case 'schedWeek': st.schedWeek = +val; break;
@@ -1289,7 +1307,7 @@ const UI = (() => {
     if (e.target.closest('#gameWrap')) return;
     if (e.target.id === 'modal') { closeModal(); return; }
     const nav = e.target.closest('[data-nav]');
-    if (nav) { tab = nav.dataset.nav; if (tab === 'teams') st.teamView = null; st.teamSub = 'lineup'; st.depthSel = null; closeModal(); render(); window.scrollTo(0, 0); return; }
+    if (nav) { tab = nav.dataset.nav; if (tab === 'teams') st.teamView = null; st.teamSub = 'lineup'; st.depthSel = null; st.cutMode = false; closeModal(); render(); window.scrollTo(0, 0); return; }
     // actions win over the card/team links they sit inside (e.g. a SIGN button on a card)
     const act = e.target.closest('[data-act]');
     if (act && ACTIONS[act.dataset.act]) { ACTIONS[act.dataset.act](act); return; }
