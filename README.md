@@ -51,7 +51,7 @@ Players also have a **Stamina** rating. Sprinting drains energy, and tired playe
 | Cut back | ← / A |
 | Juke | Space, or a quick tap |
 | Kick | Click or press Space when the marker is in the green |
-| Timeout | `T`, or the TIMEOUT button, between plays while the clock is running |
+| Timeout | `T`, or the TIMEOUT button, between plays while the clock is running, or before their field goal to ice the kicker |
 | Kneel / spike | `N` / `X`, or the buttons, when the situation calls for them |
 | Menu (stats, settings, controls, sim the rest) | Esc |
 
@@ -64,6 +64,7 @@ Players also have a **Stamina** rating. Sprinting drains energy, and tired playe
 - Plays come from eight formations: Spread, Trips, Bunch, Empty, Pistol, Singleback, I-Form and Heavy. The run and the pass each have their own, so when you switch, the offense shifts into the other one and the defense moves with it.
 - Field goals and extra points put full 11-man units on the field. The ball is snapped to the holder, the line holds off the rush, and a rusher who gets a hand on the ball blocks the kick. Waiting too long to kick gives the rush time. The kick is good only if the ball flies over the crossbar between the uprights; it can also hit them.
 - The screen stays clear like a TV broadcast. There are no pop-up captions; the score bug at the top shows the down and distance. Jersey numbers and stars show before the snap (Settings can show them during plays too). Hover over a player for his card.
+- Defenders next to the receiver stay on their feet and get an arm in as the ball arrives. The closer they are, the better placed the ball must be to be caught. Moving him off his spot before it gets there is pass interference.
 - Scramble drill: a receiver whose route has been over for a second, or whose quarterback leaves the pocket, works to find open grass instead of standing still.
 - Kickoffs and punts are played live. The kicking team covers in lanes with two safeties back, so long kickoff returns are rare. When you're receiving, you control the return man once he has the ball (steer with ↑/↓, juke with SPACE). He fair-catches a punt if the coverage is on top of him and takes a knee on a deep kickoff.
 - The camera follows the ball across and up and down a deeper field. A pass shows only the ball and its shadow, so you read its flight the way you would on TV. When you pull back to throw, the camera slides downfield the farther you pull.
@@ -102,7 +103,7 @@ The same files also run as a claude.ai artifact.
 - The game clock runs in real seconds, with no runoffs. After a tackle in bounds it keeps running. Going out of bounds, incomplete passes, scores, changes of possession and penalties stop it until the next snap.
 - The play clock is 20 seconds from the end of each play. Let it run out on offense and it is delay of game.
 - Quarters default to 2 minutes of real clock (Settings → Quarter length).
-- Timeouts: three per team each half (two in overtime), shown as marks under the team name. A timeout only stops the clock until the next snap. The other team uses its own when it is behind late or driving at the end of a half.
+- Timeouts: three per team each half (two in overtime), shown as marks under the team name. A timeout stops the clock until the next snap. Called just before the other team's field goal (even with the clock stopped), it ices the kicker: he has to reset and is more likely to miss, above all from long range. The other coach does it to you on late kicks that tie the game or take the lead; your marker then moves faster and the green zone is smaller. The other team uses its own when it is behind late or driving at the end of a half.
 - Players walk back to the line between plays. Kickoffs, safeties and quarter breaks use a short fade.
 - The offense can snap the ball as soon as it is set, ready or not on the other side. Defenders who are still getting lined up play from where they are, and one on the wrong side of the ball is offside (5 yards, and the play goes on). Computer teams do this too when they hurry with the clock running.
 - Penalties: false start, encroachment, offside, delay of game, holding, illegal contact, pass interference, face mask, roughing the passer, block in the back. The team that was fouled accepts or declines (keys 1 and 2).

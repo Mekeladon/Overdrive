@@ -317,11 +317,11 @@ const Game = (() => {
   // each team has its own sideline all game: yours is the near one (bottom of the screen), theirs the far one
   const benchY = (e, d) => (e.user ? FW + d : -d);
   function drawTimeoutButton() {
-    const el = document.getElementById('toBtn'), on = canTimeout(S.user), key = on ? M.to[S.user] : 0;
+    const el = document.getElementById('toBtn'), on = canTimeout(S.user), ice = on && canIce(S.user), key = on ? M.to[S.user] + (ice ? 10 : 0) : 0;
     if (el._k === key) return;
     el._k = key;
     el.classList.toggle('hidden', !on);
-    if (on) el.innerHTML = `TIMEOUT${touchUI ? '' : ' [T]'}<small>${key} LEFT</small>`;
+    if (on) el.innerHTML = `${ice ? 'ICE KICKER' : 'TIMEOUT'}${touchUI ? '' : ' [T]'}<small>${M.to[S.user]} LEFT</small>`;
   }
   function drawTouchButtons() {
     drawTimeoutButton();
@@ -449,7 +449,7 @@ const Game = (() => {
   // After every play the game writes down exactly where it stands (score, clock, stats, and what comes next), so
   // closing the app never starts it over. A play that is still going when the app closes is run again, except
   // that a kick, a return or an interception that already happened stays happened.
-  const KEEP = ['firstRecv', 'los', 'down', 'togo', 'conv', 'untimed', 'clk', 'pc', 'offT', 'defT', 'userOff', 'lastDef', 'ctrlRole', 'fat', 'otRecv', 'toSeen'];
+  const KEEP = ['iced', 'firstRecv', 'los', 'down', 'togo', 'conv', 'untimed', 'clk', 'pc', 'offT', 'defT', 'userOff', 'lastDef', 'ctrlRole', 'fat', 'otRecv', 'toSeen'];
   function checkpoint(what, full, over) {
     if (!active || !S) return;
     const { units, human, _picker, ...m } = M, s = {};
@@ -462,7 +462,7 @@ const Game = (() => {
     if (!active || !S || !S.cp.what) return;
     if (['presnap', 'dead'].includes(S.phase) || (S.kick && S.phase === 'kick' && S.kick.stage === 'set') || (S.punt && S.phase === 'punt' && S.punt.stage === 'set')) {
       const c = S.cp;
-      c.n++; c.m.time = M.time; c.m.to = { ...M.to }; c.s.clk = S.clk; c.s.pc = S.pc; c.s.toSeen = S.toSeen;
+      c.n++; c.m.time = M.time; c.m.to = { ...M.to }; c.s.clk = S.clk; c.s.pc = S.pc; c.s.toSeen = S.toSeen; c.s.iced = S.iced;
     }
     League.setLive(S.cp, full);
   }
@@ -1303,6 +1303,7 @@ const Game = (() => {
     const E = S.ents;
     for (const e of E) { e.pvx = e.vx; e.pvy = e.vy; }
     if (S.noSep) return;
+    const waiting = S.phase === 'live' && S.ball && S.ball.state === 'air' && !S.ball.away ? S.ball.target : null;
     const handoff = S.phase === 'live' && S.play && S.play.type === 'run' && !S.handoffDone;
     for (let i = 0; i < E.length; i++) {
       const a = E[i];
@@ -1327,7 +1328,10 @@ const Game = (() => {
         if (d < 1e-4) { dx = 0; dy = a.y < C ? 1 : -1; d = 1; } // on the very same spot: part sideways, one body's width
         let px = (dx / d) * over * BODY.rx * k, py = (dy / d) * over * BODY.ry * k;
         const wa = a.p ? a.p.wt : 220, wb = b.p ? b.p.wt : 220;
-        const sa = wb / (wa + wb), sb = wa / (wa + wb);
+        let sa = wb / (wa + wb), sb = wa / (wa + wb);
+        if (waiting) { // going up for a pass: the defender is the one who gives way. Moving the receiver off his spot is a foul (passContact)
+          if (a === waiting && b.side === 'D') { sa = 0; sb = 1; } else if (b === waiting && a.side === 'D') { sa = 1; sb = 0; }
+        }
         a.x -= px * sa; a.y -= py * sa; b.x += px * sb; b.y += py * sb;
         const l = Math.hypot(px, py) || 1, nx = px / l, ny = py / l;
         const close = (b.vx - a.vx) * nx + (b.vy - a.vy) * ny;
@@ -1970,7 +1974,7 @@ const Game = (() => {
     const b = S.ball;
     const c = S.carrier;
     if (c && (S.play.type === 'run' ? S.t > 0.42 + (e.role.startsWith('LB') ? 0.2 : 0.45) || e.role === 'DL' : true)) {
-      const chase = S.play.type === 'pass' ? 1.09 : 1.05;
+      const chase = S.play.type === 'pass' ? (c === S.caught ? 1.15 : 1.09) : 1.05; // a man carrying the ball is slower than one chasing him
       const ip = pursue(e, c, e.sp * chase);
       moveToward(e, ip.x, ip.y, e.sp * chase, dt, 30);
       return;
@@ -1987,6 +1991,12 @@ const Game = (() => {
       // everyone else in coverage rallies: get between the catch and the end zone while the ball is in the air
       if (!b.away && !e.rush && e.role !== 'DL' && d < 28 && S.t - b.t0 > 0.2) {
         const over = e.x > b.tx ? Math.min(4, (e.x - b.tx) * 0.5) : 2.5;
+        // a receiver catching it on the run won't be standing there when he arrives: cut off where he is going
+        const r = b.target;
+        if (r && Math.hypot(r.vx, r.vy) > 3) {
+          const ip = interceptPt(e, { x: b.tx - r.vx * rem, y: b.ty - r.vy * rem, vx: r.vx, vy: r.vy }, e.sp);
+          if (Math.hypot(ip.x - e.x, ip.y - e.y) / e.sp > rem) { moveToward(e, Math.min(ip.x + 0.8, 109.5), U.clamp(ip.y, 1, FW - 1), e.sp, dt, 24); return; }
+        }
         moveToward(e, Math.min(b.tx + over, 109.5), b.ty, e.sp, dt, 24);
         return;
       }
@@ -2123,6 +2133,13 @@ const Game = (() => {
     const n = Math.hypot((b.x - e.x) / rx, (b.y - e.y) / ry);
     return n <= 1 ? Math.max(0.01, n) : 0;
   }
+  // How much of an arm a defender next to the receiver has in there as the ball arrives: 0 = none, 1 = right on it.
+  const ARM_K = 0.5;
+  const ARM = { rx: 1.05, ry: 1.45 };
+  function armIn(d, b) {
+    if (d.side !== 'D' || d.engBy || d.diveT > 0 || !canPlayBall(d, b) || b.z > REACH.hUp) return 0;
+    return Math.max(0, 1 - Math.hypot((b.x - d.x) / ARM.rx, (b.y - d.y) / ARM.ry));
+  }
   function canPlayBall(e, b) {
     if (e.down > 0 || e.stun > 0) return false;
     if (b.touched && b.touched.has(e)) return false;
@@ -2133,6 +2150,8 @@ const Game = (() => {
   function anticipate(b, look) {
     const f = b.state === 'air' ? ballAt(b, b.t + look) : { x: b.x + b.vx * look, y: b.y + b.vy * look, z: b.z + b.vz * look - 11 * look * look };
     if (f.z > 4.2) return;
+    const tg = b.state === 'air' ? b.target : null;
+    const coming = tg && !tg.down && !(tg.stun > 0) && Math.hypot(b.tx - tg.x, b.ty - tg.y) < tg.sp * (b.T - b.t) + 1; // the receiver will be there for it
     for (const e of S.ents) {
       if (!canPlayBall(e, b) || e.diveT > 0 || e.antic === b) continue;
       // rushers and men in blocks have their hands full (see throwAt for the ones who jump at the pass)
@@ -2141,13 +2160,15 @@ const Game = (() => {
       if (d > 2.2) continue;
       e.antic = b;
       pose(e, 'reach', 0.7);
-      // a defender only lays out when he can get there first; otherwise he plays the receiver
+      // a defender only lays out when he can get there first; otherwise he plays the receiver's hands
       let rd = 9;
-      for (const o of S.ents) if (o.side === 'O' && ELIG.includes(o.role) && !o.down) rd = Math.min(rd, Math.hypot(f.x - o.x, (f.y - o.y) * 0.8));
-      if (e.side === 'D' && d > 0.4 && d < 2.4 && d < rd + 1.6 && !(S.carrier)) {
-        const skill = e.p ? (e.p.a.cov + e.p.a.agi) / 2 : 55;
-        if (Math.random() < (d < rd - 0.4 ? 0.3 : 0.4) + skill / 200) { // first to the ball, or lunging to get a hand in
-          const t = 0.26;
+      for (const o of S.ents) if (o.side === 'O' && ELIG.includes(o.role) && !o.down) rd = Math.min(rd, Math.hypot(f.x - o.x - o.vx * look, (f.y - o.y - o.vy * look) * 0.8), Math.hypot(f.x - o.x, (f.y - o.y) * 0.8));
+      // With a receiver there he stays on his feet, gets an arm in and is there to make the tackle. He lays out only when
+      // the ball is his alone and his legs won't get him there.
+      if (e.side === 'D' && !S.carrier && !coming && rd > 1.7 && d < rd - 0.6) {
+        const mx = dx - e.vx * look, my = dy - e.vy * look; // how far off he will be if he just keeps running
+        if (Math.hypot(mx / (REACH.rx + 0.12), my / REACH.ry) > 1.1 && Math.hypot(mx / 1.4, my / 1.5) < 1) {
+          const t = Math.max(look - 0.02, 0.2);
           e.diveT = t; e.vx = U.clamp(dx / t, -8, 8); e.vy = U.clamp(dy / t, -8, 8);
         }
       }
@@ -2251,6 +2272,21 @@ const Game = (() => {
           return;
         }
       }
+      // A defender beside him with an arm in makes it harder to hold: only a ball that is well placed in his hands is
+      // still a catch, the rest is knocked out. The closer the defender and the better he covers, the more it takes.
+      let arm = 0, by = null;
+      for (const d of S.ents) { const a = armIn(d, b); if (a > arm) { arm = a; by = d; } }
+      if (by && !tipped) {
+        const left = hands - arm * (ARM_K + (by.p ? by.p.a.cov : 60) * 0.006);
+        if (LOG) LOG.push({ k: 'arm', off, left, arm });
+        if (off <= hands && off > left) {
+          Sim.st(M, by.p, 'pd');
+          swat(by, b);
+          tip(b, by, U.rand(-2, 2) + bvx * 0.1, U.rand(-3, 3), U.rand(-6, -3));
+          S.ball.touched.add(e);
+          return;
+        }
+      }
       if (LOG) LOG.push({ k: 'catch', off, hands });
       if (off <= hands) {
         if (!inb) return looseBall('OUT OF BOUNDS', bvx * 0.2, bvy * 0.2, 1);
@@ -2263,7 +2299,8 @@ const Game = (() => {
       return;
     }
     // the ball hit a defender: right in the hands is an interception, anything else is knocked away
-    const off = ballOff(e, b, bvx, bvy), hands = (e.role === 'DL' ? 0.12 : 0.14 + (e.p ? e.p.a.cov : 60) * 0.0038) - (e.diveT > 0 ? 0.15 : 0);
+    const off = ballOff(e, b, bvx, bvy), hands = (e.role === 'DL' ? 0.12 : 0.14 + (e.p ? e.p.a.cov : 60) * 0.0038) - (e.diveT > 0 ? 0.15 : 0)
+      - (S.ents.some((o) => o.side === 'O' && !o.down && ELIG.includes(o.role) && Math.hypot(b.x - o.x, (b.y - o.y) * 0.8) < 1.5) ? 0.17 : 0); // hard to pick cleanly with the receiver fighting for it
     if (LOG) LOG.push({ k: 'dcatch', off, hands });
     if (inb && off <= hands) return interception(e);
     if (!S.pdDone) { Sim.st(M, e.p, 'pd'); S.pdDone = true; }
@@ -2274,10 +2311,10 @@ const Game = (() => {
   // ---------------------------------------------------------------- animation helpers
   function pose(e, name, t) { if (e) { e.pose = name; e.poseT = t; } }
   function swat(d, b) {
-    // the defender lays out at the ball and knocks it away
+    // he swings an arm through the ball and knocks it away; only a ball beyond his arm takes him off his feet
     const t = 0.28;
     d.pose = 'reach'; d.poseT = 0.9;
-    if (!(d.diveT > 0)) { d.diveT = t; d.vx = U.clamp((b.x - d.x) / t, -5, 5); d.vy = U.clamp((b.y - d.y) / t, -5, 5); }
+    if (Math.hypot(b.x - d.x, (b.y - d.y) * 0.8) > 1.3 && !(d.diveT > 0)) { d.diveT = t; d.vx = U.clamp((b.x - d.x) / t, -5, 5); d.vy = U.clamp((b.y - d.y) / t, -5, 5); }
     fxPop(b.x, b.y, b.z);
   }
   // A tackle is decided by the hit you see: square contact brings him down, a glancing one slides off. Better
@@ -2298,7 +2335,7 @@ const Game = (() => {
     const cutting = car.juke > 0 || S.jukeCd > 0.45;
     if (offCenter(d.x, d.y, d.pvx, d.pvy, car, car.pvx, car.pvy, HB) > (cutting ? 0.3 : 0.7)) return false;
     const force = closing(d, car) * Math.sqrt((d.p ? d.p.wt : 220) / 220) * (cutting ? 0.77 : 1);
-    return force > 14.6 + ((car.p ? car.p.a.str : 60) - 60) * 0.04;
+    return force > 14.6 + (car === S.caught && S.t - S.catchT < 0.8 ? 2 : 0) + ((car.p ? car.p.a.str : 60) - 60) * 0.04;
   }
   function bringDown(type, car, d) {
     if (car === S.caught && !S.ret && S.t - S.catchT < 0.2 && closing(d, car) > 8) {
@@ -2648,15 +2685,35 @@ const Game = (() => {
 
   // ---------------------------------------------------------------- timeouts
   // A timeout only stops the clock, so it can only be called while the clock is running between plays.
+  // Icing the kicker: the team defending a field goal calls time just before the snap, even with the clock stopped. He
+  // has to walk off, wait and start over, and the next try is harder. Once per kick.
+  const canIce = (tid) => S.phase === 'kick' && S.kick.stage === 'set' && S.kick.type === 'FG' && S.defT === tid && !S.kick.iced;
+  const iceKey = () => [M.quarter, S.offT, S.los, S.down, S.togo].join();
+  // How much it gets to him: more on long kicks, less for an accurate kicker. 0.2 to 1.
+  function iceKicker(K) {
+    const n = U.clamp(0.5 + (K.d - 35) * 0.018 - ((K.k ? K.k.a.kac : 50) - 70) * 0.012, 0.2, 1);
+    K.iced = n;
+    K.zone *= 1 - 0.28 * n; K.speed *= 1 + 0.4 * n; // your kicker: a smaller green zone and a quicker marker
+    K.p -= 0.22 * n;                                // theirs: he misses more
+  }
+  // the other coach ices your kicker when the kick would tie it or put you ahead late, or as the half runs out
+  function cpuIce() {
+    const lead = M.score[S.user] - M.score[S.opp];
+    if (canIce(S.opp) && M.to[S.opp] > 0 && ((M.quarter >= 4 && lead <= 0 && lead >= -3 && M.time < 30) || (M.quarter === 2 && M.time < 6))) callTimeout(S.opp);
+  }
   function canTimeout(tid) {
-    if (!active || !S || !M || S.paused || M.over || S.flag || !S.clk || M.time <= 0 || !(M.to[tid] > 0)) return false;
+    if (!active || !S || !M || S.paused || M.over || S.flag || !(M.to[tid] > 0)) return false;
+    if (canIce(tid)) return true;
+    if (!S.clk || M.time <= 0) return false;
     return S.phase === 'dead' || S.phase === 'presnap' || (S.phase === 'kick' && S.kick.stage === 'set') || (S.phase === 'punt' && S.punt.stage === 'set');
   }
   function callTimeout(tid) {
     if (!canTimeout(tid)) return;
+    const ice = canIce(tid);
     M.to[tid]--;
     S.clk = false; S.pc = 20; // it starts again with the snap
-    say('TIMEOUT', `${League.team(tid).abbr} - ${M.to[tid]} LEFT`);
+    say('TIMEOUT', ice ? `${League.team(tid).abbr} ICE THE KICKER - ${M.to[tid]} LEFT` : `${League.team(tid).abbr} - ${M.to[tid]} LEFT`);
+    if (ice) { iceKicker(S.kick); S.kick.wait = 3; S.iced = iceKey(); }
     if (S.phase === 'presnap' && S.userOff) { if (S.call && S.call.type === 'spike') { S.call = null; S.q = false; placeQB(); } offenseBar(); }
     touchLive();
   }
@@ -3113,7 +3170,8 @@ const Game = (() => {
     const kac = k ? k.a.kac : 50;
     const zone = U.clamp(0.3 + (kac - 70) * 0.004 - Math.max(0, d - 25) * 0.0035, 0.06, 0.34);
     S.kick = { type, d, k, kent, holder, ls, spotX, lineX, stage: 'set', t: 0, m: -1, dir: 1, speed: 1.4 + d / 40, zone, stopped: false, max: Sim.maxFG(k) + 4, cpu: !!cpu };
-    if (cpu) S.kick.pre = Math.random() < (type === 'XP' ? Sim.xpProb(k) : Sim.fgProb(d, k));
+    S.kick.p = type === 'XP' ? Sim.xpProb(k) : Sim.fgProb(d, k);
+    if (type === 'FG' && S.iced === iceKey()) iceKicker(S.kick); // the game was closed after the timeout: he is still iced
     S.kick.cpuAt = U.rand(0.3, 0.55);
   }
   const POST = 4.4; // half the distance between the uprights
@@ -3124,7 +3182,7 @@ const Game = (() => {
     K.stopped = true;
     const long = K.d > K.max;
     // the green zone is exactly the width of the posts; the kick goes where the marker stopped
-    if (K.cpu) K.m = K.zone * (K.pre ? U.rand(-0.85, 0.85) : U.pick([-1, 1]) * U.rand(1.1, 2));
+    if (K.cpu) K.m = K.zone * (Math.random() < K.p ? U.rand(-0.85, 0.85) : U.pick([-1, 1]) * U.rand(1.1, 2));
     K.good = false;
     // Aim: how far from the middle the ball is when it reaches the posts. Height: one natural arc that drops lower at the
     // posts the closer the kick is to the end of his range, and out of range it comes down under the bar.
@@ -3197,7 +3255,15 @@ const Game = (() => {
     K.t += dt;
     if (K.stage === 'set') {
       walkUp(dt); moveSpotBall(dt);
-      if (S.set && S.setT > 0.6) {
+      if (K.wait > 0) {
+        // iced: he walks away from the spot, then comes back and lines it up again
+        K.wait -= dt;
+        if (S.set) { const e = K.kent, back = K.wait > 1.4; moveToward(e, e.hx - (back ? 3.5 : 0), e.hy - (back ? 2.5 : 0), 3.6, dt, 14, true); e.face = back ? -1 : 1; if (K.wait <= 0) { e.x = e.hx; e.y = e.hy; e.vx = e.vy = 0; e.face = 1; } }
+        return;
+      }
+      if (!K.cpu && S.set && S.setT > 0.3) { cpuIce(); if (K.wait > 0) return; }
+      // their snap comes a moment later when you still have a timeout to ice him with
+      if (S.set && S.setT > (K.cpu && canIce(S.user) && M.to[S.user] > 0 ? 2.2 : 0.6)) {
         S.clk = K.type === 'FG'; S.off = [];
         K.stage = 'snap'; K.t = 0; K.t2 = 0; S.ball = { state: 'snap', x: K.ls.x, y: K.ls.y, z: 0.4 };
         // once in a while a rusher times the snap perfectly and shoots a gap nobody picks up
@@ -4178,6 +4244,7 @@ const Game = (() => {
     ctx.fillStyle = '#9df59d'; ctx.fillRect(W / 2 - 1, y, 2, 10);
     const mx = Math.round(W / 2 + K.m * (w / 2));
     ctx.fillStyle = '#fff'; ctx.fillRect(mx - 1, y - 4, 3, 18);
+    if (K.iced && K.d <= K.max) Sprites.drawText(ctx, 'ICED', W / 2, y - 14, { color: '#9fe8ff', align: 'center', shadow: '#000' });
     if (K.d > K.max) Sprites.drawText(ctx, 'OUT OF RANGE!', W / 2, y - 14, { color: '#ff8080', align: 'center', shadow: '#000' });
   }
 
