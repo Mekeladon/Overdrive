@@ -2110,7 +2110,7 @@ const Game = (() => {
         if (dOff - (dOn.p ? dOn.p.a.cov : 60) * 0.003 < off - (e.p ? e.p.a.cat : 50) * 0.003) {
           Sim.st(M, dOn.p, 'pd');
           swat(dOn, b);
-          tip(b, dOn, U.rand(-2, 2) + bvx * 0.1, U.rand(-3, 3), U.rand(3, 5.5));
+          tip(b, dOn, U.rand(-2, 2) + bvx * 0.1, U.rand(-3, 3), U.rand(-6, -3)); // batted down
           S.ball.touched.add(e);
           return;
         }
@@ -2120,10 +2120,10 @@ const Game = (() => {
         if (!inb) return looseBall('OUT OF BOUNDS', bvx * 0.2, bvy * 0.2, 1);
         return catchBall(e);
       }
-      // it pops off his hands and is still live
+      // off his hands: it falls. Only a ball that was all but caught bounces up and stays alive.
       pose(e, 'reach', 0.6);
       fxPop(b.x, b.y, b.z);
-      tip(b, e, bvx * 0.12 + U.rand(-1, 1), U.rand(-1.5, 1.5), U.rand(1.5, 4));
+      tip(b, e, bvx * 0.12 + U.rand(-1, 1), U.rand(-1.5, 1.5), off - hands < 0.04 ? U.rand(2, 4) : U.rand(-4, -1.5));
       return;
     }
     // the ball hit a defender: right in the hands is an interception, anything else is knocked away
@@ -2132,7 +2132,7 @@ const Game = (() => {
     if (inb && off <= hands) return interception(e);
     if (!S.pdDone) { Sim.st(M, e.p, 'pd'); S.pdDone = true; }
     swat(e, b);
-    tip(b, e, U.rand(-2.5, 2.5) + bvx * 0.15, U.rand(-3.5, 3.5), U.rand(2.5, 5.5));
+    tip(b, e, U.rand(-2.5, 2.5) + bvx * 0.15, U.rand(-3.5, 3.5), inb && off - hands < 0.05 ? U.rand(2.5, 4.5) : U.rand(-6, -3));
   }
 
   // ---------------------------------------------------------------- animation helpers
@@ -2156,15 +2156,19 @@ const Game = (() => {
     return off <= reach;
   }
   // The ball comes loose when the hit is violent enough for how strong the runner is.
+  // The ball only comes out on a big hit through the middle of him. A runner making a cut has it tucked away, and a
+  // tackler who gets a piece of him takes him down without it.
   function jarred(d, car) {
-    const force = closing(d, car) * Math.sqrt((d.p ? d.p.wt : 220) / 220);
-    return force > 15 + ((car.p ? car.p.a.str : 60) - 60) * 0.04;
+    const cutting = car.juke > 0 || S.jukeCd > 0.45;
+    if (offCenter(d.x, d.y, d.pvx, d.pvy, car, car.pvx, car.pvy, HB) > (cutting ? 0.3 : 0.7)) return false;
+    const force = closing(d, car) * Math.sqrt((d.p ? d.p.wt : 220) / 220) * (cutting ? 0.77 : 1);
+    return force > 14.6 + ((car.p ? car.p.a.str : 60) - 60) * 0.04;
   }
   function bringDown(type, car, d) {
-    if (car === S.caught && !S.ret && S.t - S.catchT < 0.3 && closing(d, car) > 4) {
-      // hit as the ball arrives, before he has it tucked away: it pops out and is still live
+    if (car === S.caught && !S.ret && S.t - S.catchT < 0.2 && closing(d, car) > 8) {
+      // hit hard as the ball arrives, before he has it tucked away: it is jarred out and falls
       S.carrier = null; S.caught = null;
-      tip({ x: car.x, y: car.y, z: 1.3, touched: new Set([car]) }, d, d.pvx * 0.25, d.pvy * 0.25 + U.rand(-1, 1), 3.5);
+      tip({ x: car.x, y: car.y, z: 1.3, touched: new Set([car]) }, d, d.pvx * 0.25, d.pvy * 0.25 + U.rand(-1, 1), U.rand(-3, -1));
       Sim.st(M, d.p, 'pd');
       fxPop(car.x, car.y, 1.3); tackleAnim(d, car); car.down = 1.2;
       return;
