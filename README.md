@@ -38,7 +38,8 @@ Players also have a **Stamina** rating. Sprinting drains energy, and tired playe
 
 | Action | Control |
 |---|---|
-| Choose a play | Click a card or press `1`–`7` |
+| Run / pass | `1` / `2`, or the buttons |
+| Audible (pick a formation or play) | `A` or the AUDIBLE button; `←`/`→` change the list, `1`–`9` pick |
 | Punt / Field goal | `P` / `K` |
 | Snap | Space / Enter, or the SNAP button |
 | Throw | Press anywhere and pull **back** like a slingshot, then release. You can switch to "Direct" aiming in Settings. |
@@ -56,7 +57,7 @@ Players also have a **Stamina** rating. Sprinting drains energy, and tired playe
 **On the field, what you see is what happens:**
 - A pass is a real ball in flight. Only a player it actually reaches can catch it, tip it or intercept it. A ball that hits a defender can be picked off, and a tipped or dropped ball stays live until it hits the ground.
 - Players have momentum. How quickly they speed up, stop and cut depends on agility and stamina. Tacklers take angles to cut the runner off. Bodies bump instead of passing through each other.
-- On offense you only choose RUN or PASS. The coordinator calls the play (15+ pass concepts, 8 runs) and its routes show before the snap.
+- On offense you choose RUN or PASS, or call an audible to pick the formation and play yourself while the play clock runs. The coordinator calls the play (15+ pass concepts, 8 runs) and its routes show before the snap.
 - Plays come from eight formations: Spread, Trips, Bunch, Empty, Pistol, Singleback, I-Form and Heavy. The run and the pass each have their own, so when you switch, the offense shifts into the other one and the defense moves with it.
 - Field goals and extra points put full 11-man units on the field. The ball is snapped to the holder, the line holds off the rush, and a rusher who gets a hand on the ball blocks the kick. Waiting too long to kick gives the rush time. The kick is good only if the ball flies over the crossbar between the uprights; it can also hit them.
 - The screen stays clear like a TV broadcast. There are no pop-up captions; the score bug at the top shows the down and distance. Jersey numbers and stars show before the snap (Settings can show them during plays too). Hover over a player for his card.

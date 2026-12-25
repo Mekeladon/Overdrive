@@ -115,7 +115,7 @@ const Game = (() => {
     pistol: { name: 'PISTOL', QB: [-4, 0], RB: [-6.3, 0], TE: [-1, 6.8], WR1: [-1, -18], WR2: [-1, 18], WR3: [-1.6, -10] },
     single: { name: 'SINGLEBACK', QB: [-1.9, 0], RB: [-6.4, 0], TE: [-1, 6.6], WR1: [-1, -17], WR2: [-1, 17], WR3: [-1.8, -8.5] },
     iform: { name: 'I-FORM', QB: [-1.9, 0], RB: [-6.5, 0], TE: [-4.2, 1.6], WR1: [-1, -16], WR2: [-1, 16], WR3: [-1.8, -7.2] },
-    heavy: { name: 'HEAVY', QB: [-1.9, 0], RB: [-6.2, 0], TE: [-1, 6.4], WR1: [-1.8, 9.2], WR2: [-1, 15], WR3: [-1, -6.4] },
+    heavy: { name: 'HEAVY', QB: [-1.9, 0], RB: [-6.2, 0], TE: [-1, 6.4], WR1: [-1, -10.5], WR2: [-1, 11], WR3: [-1.8, -6.6] },
   };
   const SETS = {
     slants: 'spread trips single', verts: 'spread empty trips', curls: 'spread pistol single', postc: 'pistol single heavy', mesh: 'bunch empty spread',
@@ -161,11 +161,10 @@ const Game = (() => {
       if (!t || Math.hypot(t.x - e.hx, t.y - e.hy) < 0.05) continue;
       e.hx = t.x; e.hy = t.y; e.via = null; e.shift = true;
       if (e.role === 'QB') e.back = t.x;
-      // a man changing sides goes around behind the backfield, not through his own line
-      if (e.side === 'O' && !['QB', 'RB'].includes(e.role) && (e.y - C) * (t.y - C) < 0) {
-        const s = Math.sign(e.y - C), x = Math.max(S.los - 9, -9.3);
-        e.via = [{ x, y: C + s * 5 }, { x, y: C - s * 5 }];
-        if (Math.abs(e.y - C) < 5 && e.x < S.los - 3) e.via.shift();
+      // a man changing sides goes in motion straight across, just behind the line and in front of the backfield
+      if (e.side === 'O' && !['QB', 'RB'].includes(e.role) && (e.y - C) * (t.y - C) < 0 && e.x < S.los + 0.5 && e.x > S.los - 3) {
+        const k = Math.sign(e.y - C), x = S.los - 3.1;
+        e.via = [{ x, y: C + k * 5.5 }, { x, y: C - k * 5.5 }].filter((v) => (e.y - v.y) * k > 0);
       }
       e.wd = Math.hypot(e.hx - e.x, e.hy - e.y);
       S.set = false; S.lineT = 1.2; S.setT = 0;
@@ -185,31 +184,33 @@ const Game = (() => {
 
   // Small route diagram drawn for each play button
   const diagCache = {};
-  function diagramURL(play) {
-    if (diagCache[play.id]) return diagCache[play.id];
+  function diagramURL(play, id = 'spread', flip = false) {
+    const key = `${play.id}/${id}/${flip}`;
+    if (diagCache[key]) return diagCache[key];
     const c = document.createElement('canvas');
     c.width = 64; c.height = 40;
     const x = c.getContext('2d');
     x.fillStyle = '#2f7d2d'; x.fillRect(0, 0, 64, 40);
-    const px = (dx) => Math.round(4 + (dx + 7) * 1.45);
+    const look = play.type === 'form'; // only the men, close up
+    const px = (dx) => Math.round(look ? 50 + dx * 5.5 : 4 + (dx + 7) * 1.45);
     const py = (y) => Math.round(2 + (y / FW) * 36);
     x.fillStyle = 'rgba(255,255,255,0.55)'; x.fillRect(px(0), 0, 1, 40);
-    const form = formation(false);
+    const form = formation(flip, id), side = flip ? -1 : 1;
     for (const [role, dx, y] of form) {
       if (play.type === 'pass' && ELIG.includes(role)) {
-        const w = routeWps(role, dx, y, play, false);
+        const w = routeWps(role, dx, y, play, flip);
         if (w) plot(x, [{ x: dx, y }, ...w], px, py, ROUTE_COL[role]);
       }
     }
     if (play.type === 'run') {
       const rb = form.find((f) => f[0] === 'RB');
-      plot(x, [{ x: rb[1], y: rb[2] }, { x: 0, y: C + play.hole }, { x: 7, y: C + play.hole }], px, py, '#ff5a5a');
+      plot(x, [{ x: rb[1], y: rb[2] }, { x: 0, y: C + play.hole * side }, { x: 7, y: C + play.hole * side }], px, py, '#ff5a5a');
     }
     for (const [role, dx, y] of form) {
       x.fillStyle = role === 'QB' ? '#ffe14d' : '#ffffff';
-      x.fillRect(px(dx) - 1, py(y) - 1, 2, 2);
+      if (look) x.fillRect(px(dx) - 2, py(y) - 1, 4, 3); else x.fillRect(px(dx) - 1, py(y) - 1, 2, 2);
     }
-    return (diagCache[play.id] = c.toDataURL());
+    return (diagCache[key] = c.toDataURL());
   }
   function plot(x, pts, px, py, color) {
     x.fillStyle = color;
@@ -345,7 +346,7 @@ const Game = (() => {
     ctx.restore();
   }
   // keyboard hints like [SPACE] mean nothing on a phone
-  const forTouch = (html) => (touchUI ? html.replace(/\s*\[(SPACE|ESC|P|K|N|X|\d)\]/g, '') : html);
+  const forTouch = (html) => (touchUI ? html.replace(/\s*\[(SPACE|ESC|P|K|N|X|A|\d)\]/g, '') : html);
 
   function canvasPos(e) {
     const r = cv.getBoundingClientRect();
@@ -431,7 +432,7 @@ const Game = (() => {
       <div class="ov-sub">${gameRec.label ? U.esc(gameRec.label.toUpperCase()) : 'WEEK ' + (gameRec.w + 1)}</div>
       <p>Coin toss: the <b>${U.esc((userRecv ? ut : ot).name)}</b> will receive.</p>
       <div class="ov-help">${touchUI ? touchHelp() + '</div><div class="hidden">' : ''}
-        <b>OFFENSE:</b> choose <b>RUN [1]</b> or <b>PASS [2]</b> (the play's routes appear on the field), then press <b>SPACE</b> or <b>SNAP</b>.<br>
+        <b>OFFENSE:</b> choose <b>RUN [1]</b> or <b>PASS [2]</b> (the play's routes appear on the field), then press <b>SPACE</b> or <b>SNAP</b>. <b>AUDIBLE [A]</b> lets you pick the formation or the play yourself.<br>
         <b>PASS:</b> ${S.slingshot ? 'press anywhere and pull BACK like a slingshot, release to throw' : 'press and drag to the target, release to throw'}. Arrow keys / WASD scramble.<br>
         <b>RUNNING:</b> ↑/↓ or W/S (or hold the mouse above/below the runner; with <i>Movement: Follow the mouse</i> he runs toward the pointer) to steer, ← to cut back, SPACE or a quick tap to juke.<br>
         <b>DEFENSE:</b> click a defender (or press TAB) to pick who you control, then choose MAN, ZONE or BLITZ to see everyone's job, and press SPACE or READY. Move with arrows / WASD or hold the mouse where you want to go. SPACE switches to the defender nearest the ball.${S.defMode === 'sim' ? ' (Defense is set to SIM in Settings.)' : ''}<br>
@@ -869,7 +870,7 @@ const Game = (() => {
   function presnap(newDrive) {
     S.phase = 'presnap';
     checkpoint({ k: 'snap' }, newDrive === true);
-    S.banner = null; S.aiming = false; S.aim = null; S.timeScale = 1; S.call = null; S.fx = []; S.ret = false;
+    S.banner = null; S.aiming = false; S.aim = null; S.timeScale = 1; S.call = null; S.aud = null; S.fx = []; S.ret = false;
     S.flag = null; S.flagFx = null; S.defReady = false; S.carrier = null; S.result = null;
     setSides(S.conv);
     if (S.cut) { S.cam = S.los + 6; S.camV = 0; S.refs = []; }
@@ -923,6 +924,7 @@ const Game = (() => {
     S.set = false; S.lineT = 0; S.setT = 0;
   }
   function offenseBar() {
+    if (S.aud) return audibleBar();
     const opts = {};
     let html = '<div class="pc-row">';
     S.barKey = `${canKneel()}${canSpike()}`;
@@ -949,9 +951,62 @@ const Game = (() => {
       html += `<button class="btn alt" data-act="fg">FIELD GOAL [K]</button>`;
       opts.fg = () => startKick('FG', dist);
     }
+    html += `<button class="btn alt" data-act="aud">AUDIBLE [A]</button>`;
+    opts.aud = () => audible();
     html += `<button class="btn go big" data-act="snap" ${S.call ? '' : 'disabled'}>SNAP ▶ [SPACE]</button></div>`;
     opts.snap = () => snap();
     showBar(html, opts);
+  }
+
+  // ---- audibles: change the formation or the play yourself while the play clock runs
+  const fits = (play, form) => (SETS[play.id] || 'spread').split(' ').includes(form);
+  function audible(tab) {
+    if (S.phase !== 'presnap' || !S.userOff) return;
+    S.aud = tab || (S.aud ? null : 'form');
+    offenseBar();
+    if (S.aud) setHint('PICK A FORMATION OR A PLAY · THE PLAY CLOCK IS RUNNING');
+    else setHint(S.call ? 'SPACE TO SNAP' : 'RUN [1] OR PASS [2]');
+  }
+  // the formation whose plays are listed: the one on the field, unless it has no runs (or passes)
+  const audForm = (t) => (PLAYS[t].some((p) => fits(p, S.form)) ? S.form : S.forms[t]);
+  const audList = () => (S.aud === 'form' ? Object.keys(FORMS) : PLAYS[S.aud].filter((p) => fits(p, audForm(S.aud))));
+  function audPick(x) {
+    if (!x) return;
+    if (S.aud === 'form') {
+      for (const t of ['run', 'pass']) {
+        const l = PLAYS[t].filter((p) => fits(p, x));
+        if (!l.length) continue; // no runs from Empty, no passes from the I
+        S.forms[t] = x;
+        if (!fits(S.rolled[t], x)) S.rolled[t] = U.pick(l);
+      }
+      const now = S.call && !quick(S.call) ? S.call.type : null;
+      S.aud = now === 'run' || x === 'iform' ? 'run' : 'pass';
+      if (S.forms[S.aud] !== x) S.aud = S.aud === 'run' ? 'pass' : 'run';
+      if (S.call) selectCall(S.rolled[S.aud], true); // the play called has to fit the new look
+      else { clearCards(); shiftTo(x); offenseBar(); }
+      return;
+    }
+    S.forms[x.type] = audForm(x.type); S.rolled[x.type] = x;
+    selectCall(x);
+  }
+  function audibleBar() {
+    const opts = { back: () => audible(), snap: () => snap() }, list = audList();
+    let html = '<div class="aud"><div class="aud-tabs">';
+    for (const [t, n] of [['form', 'FORMATION'], ['run', 'RUNS'], ['pass', 'PASSES']]) {
+      html += `<button class="btn ${S.aud === t ? '' : 'alt'}" data-act="t-${t}">${n}</button>`;
+      opts['t-' + t] = () => audible(t);
+    }
+    html += `<button class="btn warn" data-act="back">CLOSE [A]</button><button class="btn go" data-act="snap" ${S.call ? '' : 'disabled'}>SNAP ▶</button></div><div class="aud-row">`;
+    list.forEach((x, i) => {
+      const f = S.aud === 'form', on = f ? S.form === x : S.call === x;
+      const url = f ? diagramURL({ id: 'form', type: 'form' }, x, S.flip) : diagramURL(x, audForm(S.aud), S.flip);
+      html += `<button class="pcall ${f ? '' : S.aud} ${on ? 'on' : ''}" data-act="a${i}"><img src="${url}" alt="" ${S.dir < 0 ? 'style="transform:scaleX(-1)"' : ''}><small>${f ? FORMS[x].name : x.name}${i < 9 ? ` [${i + 1}]` : ''}</small></button>`;
+      opts['a' + i] = () => audPick(x);
+    });
+    const old = document.querySelector('#playBar .aud-row'), at = old && audibleBar.tab === S.aud ? old.scrollLeft : 0;
+    showBar(html + '</div></div>', opts);
+    audibleBar.tab = S.aud;
+    document.querySelector('#playBar .aud-row').scrollLeft = at;
   }
 
   function selectType(t) {
@@ -959,8 +1014,9 @@ const Game = (() => {
     selectCall(S.rolled[t]);
   }
   function clearCards() { const el = document.getElementById('statCards'); if (el) { el.classList.add('hidden'); el.innerHTML = ''; } } // on to the next play
-  function selectCall(pl) {
+  function selectCall(pl, stay) {
     clearCards();
+    if (!stay) S.aud = null;
     if (S.call && S.call.type === 'spike') S.q = false;
     S.call = pl;
     if (!quick(pl)) shiftTo(S.forms[pl.type]);
@@ -3054,6 +3110,12 @@ const Game = (() => {
     if (S.paused) return;
     if (S.phase === 'presnap') {
       if (S.userOff) {
+        if (k === 'a' && !e.repeat) return audible();
+        if (S.aud) {
+          const n = parseInt(k, 10), T = ['form', 'run', 'pass'];
+          if (n >= 1 && n <= 9) return audPick(audList()[n - 1]);
+          if (k === 'arrowleft' || k === 'arrowright') return audible(T[(T.indexOf(S.aud) + (k === 'arrowright' ? 1 : 2)) % 3]);
+        }
         if (k === '1' || k === 'r') return selectType('run');
         if (k === '2') return selectType('pass');
         if (k === 'p') return clickAct('punt');
@@ -3945,6 +4007,6 @@ const Game = (() => {
 
   return {
     init, start, stop, get active() { return active; }, PLAYS, diagramURL,
-    _debug: { exitGame, FORMS, PLAYS, shiftTo, selectCall, startPunt, get form() { return S.form; }, checkpoint, canKneel, canSpike, simRest, togglePause, HB, REACH, BODY, selectType, get S() { return S; }, get M() { return M; }, startKick, conversionChoice, startDrive, snap, selectCall, defSnap, defGo, startKickoff, receiveKick, tuck, startPunt, tellStats, callTimeout, canTimeout, step: (dt) => update(dt), throwFlag, draw, nextUp, set LOG(v) { LOG = v; }, get LOG() { return LOG; }, HARD_HIT, LATE, throwAt, keys, ptr, layout, get size() { return { W, H, touchUI, portrait }; } },
+    _debug: { audible, audPick, audList, exitGame, FORMS, PLAYS, shiftTo, selectCall, startPunt, get form() { return S.form; }, checkpoint, canKneel, canSpike, simRest, togglePause, HB, REACH, BODY, selectType, get S() { return S; }, get M() { return M; }, startKick, conversionChoice, startDrive, snap, selectCall, defSnap, defGo, startKickoff, receiveKick, tuck, startPunt, tellStats, callTimeout, canTimeout, step: (dt) => update(dt), throwFlag, draw, nextUp, set LOG(v) { LOG = v; }, get LOG() { return LOG; }, HARD_HIT, LATE, throwAt, keys, ptr, layout, get size() { return { W, H, touchUI, portrait }; } },
   };
 })();
