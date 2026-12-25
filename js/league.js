@@ -478,7 +478,7 @@ const League = (() => {
   function starterIds(teamId) {
     const d = depth(teamId);
     const ids = [];
-    for (const pos of DATA.posOrder) d[pos].slice(0, DATA.positions[pos].start).forEach((p) => ids.push(p.id));
+    for (const pos of DATA.posOrder) d[pos].filter((p) => !p.inj).slice(0, DATA.positions[pos].start).forEach((p) => ids.push(p.id));
     return ids;
   }
 
@@ -513,6 +513,12 @@ const League = (() => {
         q.gp = (q.gp || 0) + 1;
         if (m.box[pid]) addLine(q, m.box[pid]);
       }
+    }
+    for (const pid in m.inj || {}) {
+      const p = L.players[pid], h = m.inj[pid];
+      if (!p || !h.w) continue;
+      p.inj = { n: h.n, w: h.w, f: 1 }; // f: happened this week, so the count starts with the next game
+      if (p.team === L.user || p.ovr >= 86) news(`${teamName(p.team)} ${p.pos} ${p.fn} ${p.ln} is out ${h.w} week${h.w > 1 ? 's' : ''} (${h.n.toLowerCase()}).`);
     }
     Feats.book(L.gr || (L.gr = { n: 0 }), m.box, year);
     if (g.h === L.user || g.a === L.user) {
@@ -551,7 +557,19 @@ const League = (() => {
     advance();
   }
 
+  // a week goes by: injured players are one game closer to coming back
+  function heal() {
+    for (const id in L.players) {
+      const p = L.players[id];
+      if (!p.inj) continue;
+      if (p.inj.f) delete p.inj.f; else p.inj.w--;
+      if (p.inj.w > 0) continue;
+      delete p.inj;
+      if (p.team === L.user) news(`${p.pos} ${p.fn} ${p.ln} is healthy again.`);
+    }
+  }
   function advance() {
+    heal();
     if (L.phase === 'regular') {
       L.week++;
       if (L.week >= weeksNow()) startPlayoffs();
@@ -801,7 +819,7 @@ const League = (() => {
     const grow = age <= 22 ? 0.55 : age <= 24 ? 0.45 : age <= 26 ? 0.3 : 0;
     const x = Math.max(50, p.ovr + (p.pot - p.ovr) * grow);
     const a = age <= 24 ? 1.15 : age <= 27 ? 1.05 : age === 28 ? 0.95 : age === 29 ? 0.85 : Math.max(0.15, 0.7 - (age - 30) * 0.14);
-    return 0.5 + 100 * Math.pow((x - 50) / 40, 3) * a * POS_W[p.pos];
+    return 0.5 + 100 * Math.pow((x - 50) / 40, 3) * a * POS_W[p.pos] * (p.inj ? Math.max(0.6, 1 - p.inj.w * 0.05) : 1);
   }
   // worst team first: the best guess at next year's draft order
   function likelyOrder() {
@@ -1233,6 +1251,7 @@ const League = (() => {
     // ages + progression + retirement
     for (const id in L.players) {
       const p = L.players[id];
+      delete p.inj; // everyone is healthy by the new season
       if (p.st === 'R' || p.st === 'P') continue;
       const isRookie = p.dr && p.dr.y === newYear && !p.dr.und;
       if (!isRookie) {

@@ -2,8 +2,33 @@
 'use strict';
 
 const Sim = (() => {
-  function unit(tid) {
-    const d = League.depth(tid);
+  // Who can play. Injured men drop behind healthy ones; a position that runs short borrows a backup from a similar one.
+  const ALT = { QB: ['P', 'TE'], RB: ['WR', 'S'], WR: ['TE', 'RB', 'CB'], TE: ['OL', 'WR'], OL: ['DL', 'TE'], DL: ['OL', 'LB'], LB: ['S', 'DL'], CB: ['S', 'WR'], S: ['CB', 'LB'], K: ['P'], P: ['K'] };
+  function isOut(p, m) { const h = m && m.inj && m.inj[p.id]; return !!p.inj || !!(h && !(h.back <= m.pl)); }
+  function healthy(tid, m) {
+    const all = League.depth(tid), d = {}, used = new Set();
+    for (const pos in all) d[pos] = all[pos].filter((p) => !isOut(p, m));
+    for (const pos in all) {
+      const n = DATA.positions[pos].start;
+      for (const alt of ALT[pos]) for (const p of all[alt].filter((q) => !isOut(q, m)).slice(alt === 'P' || alt === 'K' ? 0 : DATA.positions[alt].start)) {
+        if (d[pos].length < n && !used.has(p.id)) { used.add(p.id); d[pos].push(p); }
+      }
+      if (d[pos].length < n) d[pos].push(...all[pos].filter((p) => isOut(p, m)).slice(0, n - d[pos].length));
+    }
+    return d;
+  }
+  // injuries in a game nobody watches, about as many as in one that is played on the field
+  function simInjuries(m) {
+    if (League.state.settings.injuries === 'off') return;
+    for (const tid of [m.h, m.a]) {
+      if (!U.chance(0.2)) continue;
+      const u = m.units[tid], men = [...u.rbs.slice(0, 1), ...u.rbs.slice(0, 1), u.qb, ...u.wrs, u.te, ...u.ol, ...u.dl, ...u.lb, ...u.cb, ...u.s].filter(Boolean);
+      const [names, lo, hi] = U.weighted([[['Ankle sprain', 'Bruised thigh', 'Shoulder sprain'], 1, 2, 0.6], [['Hamstring strain', 'Knee sprain', 'Cracked ribs'], 3, 5, 0.3], [['Broken hand', 'Torn knee ligament', 'Broken collarbone'], 6, 10, 0.1]], (x) => x[3]);
+      m.inj[U.pick(men).id] = { n: U.pick(names), w: U.randInt(lo, hi) };
+    }
+  }
+  function unit(tid, m) {
+    const d = healthy(tid, m);
     const r = (arr) => U.avg(arr.filter(Boolean).map((p) => p.ovr)) || 40;
     const u = {
       tid, d,
@@ -20,7 +45,7 @@ const Sim = (() => {
     return {
       h, a, units: { [h]: unit(h), [a]: unit(a) },
       score: { [h]: 0, [a]: 0 }, qs: { [h]: [0, 0, 0, 0], [a]: [0, 0, 0, 0] },
-      quarter: 1, time: qlen, qlen, box: {}, scoring: [], playoff: !!opts.playoff, over: false,
+      quarter: 1, time: qlen, qlen, box: {}, scoring: [], playoff: !!opts.playoff, over: false, inj: {}, pl: 0,
       to: { [h]: 3, [a]: 3 }, // timeouts: three each half, two in overtime
       pen: { [h]: { n: 0, y: 0 }, [a]: { n: 0, y: 0 } },
     };
@@ -370,6 +395,7 @@ const Sim = (() => {
       if (KICKS.includes(r.res)) ({ poss, yard } = kickoff(m, poss));
     }
     m.over = true;
+    simInjuries(m);
     return m;
   }
 

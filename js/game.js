@@ -42,6 +42,7 @@ const Game = (() => {
     return { x: ip.x - (dy / l) * e.off * 0.6, y: ip.y + (dx / l) * e.off };
   }
   const HARD_HIT = 4.5;   // a collision this fast knocks a man off his path
+  const SHOVE = 5;      // before the throw it takes this much, most of it from the defender
   const LATE = 0.35;      // seconds after the throw when hitting the passer is a foul
   let LOG = null;         // contact log for tests
 
@@ -167,7 +168,8 @@ const Game = (() => {
         e.via = [{ x, y: C + k * 5.5 }, { x, y: C - k * 5.5 }].filter((v) => (e.y - v.y) * k > 0);
       }
       e.wd = Math.hypot(e.hx - e.x, e.hy - e.y);
-      S.set = false; S.lineT = 1.2; S.setT = 0;
+      if (e.side === 'D') e.react = U.rand(0.25, 0.7); // he has to see it first
+      S.set = S.oset = false; S.lineT = 1.2; S.setT = S.oT = 0;
     }
   }
   function routeWps(role, sx, sy, play, flip) {
@@ -413,7 +415,7 @@ const Game = (() => {
       los: 25, down: 1, togo: 10, conv: false, aiming: false, aim: null,
       slingshot: (LS.settings.aim || 'sling') === 'sling', timeScale: 1, paused: false,
       defMode: LS.settings.defense || 'play', fat: {}, flip: false, call: null, defCall: 'man', lastDef: 'man',
-      ctrlRole: 'LB2', userOff: true, offT: user, defT: opp, passMenu: [], fx: [], camV: 0, dir: 1,
+      hurts: [], ctrlRole: 'LB2', userOff: true, offT: user, defT: opp, passMenu: [], fx: [], camV: 0, dir: 1,
       off: [], refs: [], cut: true, set: true, pc: 20, clk: false, flag: null, fd: null,
     };
     Feats.begin(M, opts.user !== undefined ? 'exhibition' : playoff ? 'playoff' : 'regular', lv && lv.f);
@@ -592,7 +594,7 @@ const Game = (() => {
     if (!S.toSeen && S.pc < 18.4 && (ph === 'dead' || ph === 'presnap')) cpuTimeout();
     if (S.pc > 0) return;
     if (ph === 'choice') clickAct('xp');
-    else if (ph === 'presnap' && S.userOff && S.set) {
+    else if (ph === 'presnap' && S.userOff && S.oset) {
       throwFlag('DG', 'O', S.qb); deadFoul();
     }
   }
@@ -601,7 +603,7 @@ const Game = (() => {
   // Players walk from where the last play left them to their next spot. Substitutes jog on and off.
   function lineUp(E) {
     const old = S.cut ? [] : S.ents;
-    S.cut = false; S.q = false; S.lineT = 0; S.setT = 0; S.set = !old.length; S.off = [];
+    S.cut = false; S.q = false; S.lineT = 0; S.setT = S.oT = 0; S.set = S.oset = !old.length; S.off = [];
     const byP = new Map(), used = new Set();
     for (const o of old) if (o.p) byP.set(o.p.id, o);
     for (const e of E) {
@@ -614,35 +616,45 @@ const Game = (() => {
         if (o.down > 0) { e.down = 9; e.up = U.rand(0.15, 0.6); }
       } else { e.y = benchY(e, 5); e.x = U.clamp(e.hx + U.rand(-4, 4), -5, 105); }
       e.wd = Math.hypot(e.hx - e.x, e.hy - e.y);
+      if (e.side === 'D') e.react = U.rand(0, 0.8); // the defense waits to see the offense break
     }
-    for (const o of old) if (!used.has(o)) { S.off.push(o); o.engBy = null; o.diveT = 0; if (o.down > 0) o.up = U.rand(0.15, 0.6); o.hy = benchY(o, 6); o.run = U.clamp(Math.abs(o.hy - o.y) / 3, 7.5, 13); }
+    for (const o of old) if (!used.has(o)) { S.off.push(o); o.engBy = null; o.diveT = 0; if (o.down > 0) o.up = U.rand(0.15, 0.6); o.hy = benchY(o, 6); o.run = U.clamp(Math.abs(o.hy - o.y) / 3, 7.5, 13); if (o.hurt) { o.up = 1; o.run = U.clamp(Math.abs(o.hy - o.y) / 4.5, 3.5, 6); } }
     S.ents = E;
   }
-  function walkUp(dt) {
+  // men leaving the field jog to their own sideline
+  function jogOff(dt) {
     for (const o of S.off) {
       if (o.up > 0) { o.up -= dt; if (o.up <= 0) o.down = 0; continue; }
       moveToward(o, o.x, o.hy, o.run, dt);
     }
     S.off = S.off.filter((o) => Math.abs(o.y - o.hy) > 0.6);
+  }
+  // S.oset: the offense is lined up and may snap the ball. S.set: the defense is ready too.
+  function walkUp(dt) {
+    jogOff(dt);
+    if (S.oset) S.oT += dt;
     if (S.set) { S.setT += dt; return; }
     S.lineT += dt;
-    let all = true;
+    let all = true, off = true;
+    const wait = (e) => { all = false; if (e.side === 'O') off = false; };
     for (const e of S.ents) {
-      if (e.up > 0) { e.up -= dt; all = false; if (e.up <= 0) e.down = 0; continue; }
+      if (e.up > 0) { e.up -= dt; wait(e); if (e.up <= 0) e.down = 0; continue; }
+      if (e.react > 0) { e.react -= dt; wait(e); continue; }
       if (e.via && e.via.length) {
-        all = false;
+        wait(e);
         if (Math.hypot(e.via[0].x - e.x, e.via[0].y - e.y) < 1) e.via.shift();
         else { moveToward(e, e.via[0].x, e.via[0].y, 13, dt, 60); continue; }
       }
       const d = Math.hypot(e.hx - e.x, e.hy - e.y);
       if (d < 0.18) { e.x = e.hx; e.y = e.hy; e.vx = e.vy = 0; e.face = e.side === 'O' ? 1 : -1; continue; }
-      all = false;
-      moveToward(e, e.hx, e.hy, e.shift ? U.clamp(e.wd / 0.9, 6, 13) : U.clamp(e.wd / 2.3, 4.5, 13), dt, e.shift ? 60 : 30, true);
+      wait(e);
+      moveToward(e, e.hx, e.hy, e.shift ? U.clamp(e.wd / 0.9, 6, 13) : U.clamp(e.wd / (e.side === 'O' ? 2.3 : 2.8), 4.5, 13), dt, e.shift ? 60 : 30, true);
     }
     if (S.lineT < 2.4) separate(); // later stragglers slip through instead of getting stuck
+    if (off && !S.off.some((o) => o.side === 'O') && !(S.ball && S.ball.state === 'spot' && S.ball.k < 1)) S.oset = true;
     if ((!all || S.off.length) && S.lineT < 7) return; // everyone gets off before the snap
     for (const e of S.ents) { e.x = e.hx; e.y = e.hy; e.vx = e.vy = 0; e.down = 0; e.face = e.side === 'O' ? 1 : -1; }
-    S.set = true;
+    S.set = S.oset = true;
   }
   // the ball goes from wherever the play ended back to the line of scrimmage
   function spotBall(x, cut) {
@@ -677,14 +689,15 @@ const Game = (() => {
   // What you see is what you get: there is no roll that turns ordinary contact into a foul. A foul is something a
   // player does, it looks different from a legal play, and it is flagged every time:
   //   pass interference   a hard hit on the receiver before the ball gets there (he is knocked off his path)
-  //   illegal contact     the same hit on a receiver more than 5 yards downfield before the throw
+  //   illegal contact     a defender drives hard into a receiver more than 5 yards downfield before the throw
+  //   offside             a defender is still on the wrong side of the ball when it is snapped (the play goes on)
   //   roughing            the passer is hit after the ball has been gone for LATE seconds
   //   holding             a beaten blocker grabs the rusher and hangs on
   //   face mask           a tackler who is slipping off grabs the runner's helmet and twists him down
   //   block in the back   a blocker shoves a man from behind and he goes down
   //   before the snap     a lineman moves early, or the play clock reads 00
   const PEN = {
-    FS: { n: 'FALSE START', y: 5, dead: true }, EN: { n: 'ENCROACHMENT', y: 5, dead: true }, DG: { n: 'DELAY OF GAME', y: 5, dead: true },
+    FS: { n: 'FALSE START', y: 5, dead: true }, EN: { n: 'ENCROACHMENT', y: 5, dead: true }, DG: { n: 'DELAY OF GAME', y: 5, dead: true }, OF: { n: 'OFFSIDE', y: 5 },
     OH: { n: 'HOLDING', y: 10 }, IC: { n: 'ILLEGAL CONTACT', y: 5, auto: true }, PI: { n: 'PASS INTERFERENCE', spot: true, auto: true },
     FM: { n: 'FACE MASK', y: 15, auto: true, tack: true }, RP: { n: 'ROUGHING THE PASSER', y: 15, auto: true, tack: true }, IB: { n: 'BLOCK IN THE BACK', y: 10, ret: true },
   };
@@ -874,7 +887,8 @@ const Game = (() => {
     S.flag = null; S.flagFx = null; S.defReady = false; S.carrier = null; S.result = null;
     setSides(S.conv);
     if (S.cut) { S.cam = S.los + 6; S.camV = 0; S.refs = []; }
-    S.ou = Sim.unit(S.offT); S.du = Sim.unit(S.defT);
+    M.pl = (M.pl || 0) + 1; S.hurts = [];
+    S.ou = Sim.unit(S.offT, M); S.du = Sim.unit(S.defT, M);
     const wasCut = S.cut;
     if (S.userOff) {
       S.flip = U.chance(0.5);
@@ -921,7 +935,7 @@ const Game = (() => {
     const x = quick(S.call) ? S.los - 1.9 : q.back;
     if (Math.abs(x - q.hx) < 0.01) return;
     q.hx = x; q.wd = Math.hypot(q.hx - q.x, q.hy - q.y);
-    S.set = false; S.lineT = 0; S.setT = 0;
+    S.set = S.oset = false; S.lineT = 0; S.setT = S.oT = 0;
   }
   function offenseBar() {
     if (S.aud) return audibleBar();
@@ -1057,10 +1071,12 @@ const Game = (() => {
   // The offense decides when the ball is snapped: soon after you are set, or with the play clock nearly gone when
   // it is protecting a lead. If you don't pick a defense in time, your last one is used.
   function cpuTempo() {
-    if (!S.set || S.setT < 0.5) return;
+    if (!S.oset || S.oT < 0.5) return;
     const lead = M.score[S.offT] - M.score[S.defT], late = M.quarter >= 4 && M.time < Math.min(150, M.qlen * 0.5);
     const hurry = (M.quarter === 2 || (M.quarter >= 4 && lead <= 0)) && M.time < Math.min(60, M.qlen * 0.35);
-    const at = S.call.type === 'spike' ? 99 : late && lead > 0 && S.clk ? 2 : S.defReady ? 99 : hurry ? 13 : S.cpuAt;
+    // in a hurry with the clock running it goes as soon as it is lined up, whether you are or not
+    if (!(S.set && S.setT >= 0.5) && !(hurry && S.clk && !S.defReady && S.pc <= 16)) return;
+    const at = S.call.type === 'spike' ? 99 : late && lead > 0 && S.clk ? 2 : S.defReady ? 99 : hurry ? (S.clk ? 16 : 13) : S.cpuAt;
     if (S.pc > at) return;
     if (!S.defReady) S.defCall = S.lastDef;
     snap();
@@ -1192,11 +1208,13 @@ const Game = (() => {
   // ---------------------------------------------------------------- snap
   function snap() {
     if (!S.call || S.phase !== 'presnap') return;
-    if (!S.set) { S.q = true; setHint('SNAP WHEN EVERYONE IS SET'); return; } // not lined up yet: snap as soon as they are
+    if (!S.oset) { S.q = true; setHint('SNAP WHEN THE OFFENSE IS SET'); return; } // not lined up yet: snap as soon as they are
+    const ready = S.set; // the defense may still be getting lined up
     if (!quick(S.call) && preSnapFoul()) return;
     hideBar();
     S.box0 = JSON.stringify(M.box);
-    S.clk = !S.conv; S.untimed = false; S.fum = null; S.say = null; hideTell(); S.off = [];
+    S.clk = !S.conv; S.untimed = false; S.fum = null; S.say = null; hideTell();
+    S.set = S.oset = true;
     S.play = S.call;
     S.phase = 'live';
     S.t = 0; S.result = null;
@@ -1224,8 +1242,26 @@ const Game = (() => {
       e.assign = best;
     }
     applyDefCall(S.defCall);
-    for (const e of S.ents) if (e.side === 'D') { e.engBy = null; e.immune = 0; }
+    for (const e of S.ents) if (e.side === 'D') { e.engBy = null; e.immune = 0; e.late = 0; }
+    if (!ready) caughtOut();
     setHint('');
+  }
+
+  // The ball is snapped before the defense is lined up. Everyone plays from where he stands: men on the ground still have
+  // to get up, the others finish getting into position first, and a man on the wrong side of the ball is offside and
+  // has to get back before he can play.
+  function caughtOut() {
+    let worst = null;
+    for (const e of S.ents) {
+      if (e.side !== 'D') continue;
+      if (e.down > 0) e.down = Math.max(0.15, e.up || 0);
+      e.up = 0; e.react = 0; e.via = null;
+      if (Math.hypot(e.hx - e.x, e.hy - e.y) < 0.6) continue;
+      const over = e.x < S.los - 0.1;
+      e.late = over ? 1.5 : U.rand(0.15, 0.4);
+      if (over && (!worst || e.x < worst.x)) worst = e;
+    }
+    if (worst) throwFlag('OF', 'D', worst);
   }
 
   // ---------------------------------------------------------------- per-frame update
@@ -1312,9 +1348,10 @@ const Game = (() => {
     if (S.ball && S.ball.age != null) S.ball.age += dt;
     if (S.flagFx && S.flagFx.k < 1) S.flagFx.k = Math.min(1, S.flagFx.k + dt / 0.6);
     if (S.phase !== 'overlay' && S.phase !== 'final') updateRefs(dt);
+    updateAir(S.phase === 'live' ? dt * S.timeScale : dt);
     if (S.phase === 'presnap') {
       walkUp(dt); moveSpotBall(dt);
-      if (S.userOff) { if (S.set && ((S.q && S.setT > 0.25) || (S.call && S.call.type === 'kneel' && S.pc <= 1))) snap(); else if (S.barKey !== `${canKneel()}${canSpike()}`) offenseBar(); } else cpuTempo();
+      if (S.userOff) { if (S.oset && ((S.q && S.oT > 0.25) || (S.call && S.call.type === 'kneel' && S.pc <= 1))) snap(); else if (S.barKey !== `${canKneel()}${canSpike()}`) offenseBar(); } else cpuTempo();
     } else if (S.phase === 'live') updateLive(dt * S.timeScale);
     else if (S.phase === 'dead') {
       S.deadT -= dt;
@@ -1410,6 +1447,7 @@ const Game = (() => {
   function updateLive(dt) {
     S.t += dt;
     const ball = S.ball;
+    if (S.off.length) jogOff(dt);
     updateStamina(dt);
     if (S.fum) return updateFumble(dt);
     if (S.ret) return updateReturn(dt);
@@ -1434,6 +1472,7 @@ const Game = (() => {
     for (const e of S.ents) {
       if (e.side !== 'O' || e.down > 0) continue;
       if (e.stun > 0) { e.stun -= dt; const f = Math.pow(0.02, dt); e.vx *= f; e.vy *= f; e.x += e.vx * dt; e.y += e.vy * dt; continue; }
+      if (e.jz > 0) { e.x += e.vx * dt; e.y += e.vy * dt; continue; } // in the air he can't change direction
       if (e === S.carrier) {
         if (S.userOff && !S.autoCtrl) controlCarrier(e, dt); else carrierAI(e, dt);
         continue;
@@ -1452,7 +1491,7 @@ const Game = (() => {
     // ---- defense
     for (const e of S.ents) {
       if (e.side !== 'D') continue;
-      if (e.diveT > 0) { e.diveT -= dt; e.x += e.vx * dt; e.y += e.vy * dt; if (e.diveT <= 0) { e.down = 0.8; e.vx = e.vy = 0; } continue; }
+      if (e.diveT > 0) { e.diveT -= dt; e.x += e.vx * dt; e.y += e.vy * dt; if (e.diveT <= 0) { e.down = e.hurt ? 9 : 0.8; e.vx = e.vy = 0; } continue; }
       if (e.down > 0) { e.down -= dt; if (e.down <= 0) e.down = 0; continue; }
       if (e.stun > 0) { e.stun -= dt; const f = Math.pow(0.0001, dt); e.vx *= f; e.vy *= f; e.x += e.vx * dt; e.y += e.vy * dt; continue; }
       if (e.engBy) {
@@ -1464,6 +1503,12 @@ const Game = (() => {
           moveToward(e, tgt.x, tgt.y, e.sp * (e === S.ctrl ? 0.2 : 0.12), dt, 10);
           continue;
         }
+      }
+      if (e.late > 0 && (e !== S.ctrl || S.userOff || S.autoCtrl)) {
+        const over = e.x < S.los + 0.4;
+        e.late = over || e.late < 0.4 ? e.late - dt : 0;
+        moveToward(e, over ? S.los + 1.5 : e.hx, over ? e.y : e.hy, e.sp, dt, 24);
+        continue;
       }
       if (e === S.ctrl && !S.userOff && !S.autoCtrl) controlDefender(e, dt);
       else { defenseAI(e, dt); pullUp(e, dt); }
@@ -1500,8 +1545,14 @@ const Game = (() => {
     // ---- tackles & bounds
     const car = S.carrier || (ball.state === 'held' ? ball.holder : null);
     if (car && !S.result) {
-      if (car.x + 0.4 >= 100) return endPlay('td', car); // the ball breaks the plane
-      if (car.y < 0 || car.y > FW || car.x <= -10) return endPlay('oob', car);
+      if (car.airC && !(car.jz > 0)) { // he comes down with it: it only counts in bounds
+        car.airC = false;
+        if (car.y < 0 || car.y > FW || car.x > 110) { S.carrier = null; S.caught = null; return looseBall('OUT OF BOUNDS', car.vx * 0.4, car.vy * 0.4, 1); }
+      }
+      if (!car.airC) {
+        if (car.x + 0.4 >= 100) return endPlay('td', car); // the ball breaks the plane
+        if (car.y < 0 || car.y > FW || car.x <= -10) return endPlay('oob', car);
+      }
       for (const d of S.ents) {
         if (d.side !== 'D' || d.engBy || d.stun > 0 || d.down || d.diveT > 0) continue;
         if (touching(d, car, HB)) {
@@ -1525,6 +1576,7 @@ const Game = (() => {
       const q = S.qb;
       if (S.thrown && !S.carrier && !q.down && touching(d, q, HB) && closing(d, q) > 2.5) {
         const late = S.t - S.throwT;
+        slam(d, q);
         q.down = 9; q.vx = d.pvx * 0.4; q.vy = d.pvy * 0.4; fxDust(q.x, q.y);
         if (LOG) LOG.push({ k: 'qb', late, was: !!S.flag });
         if (late > LATE) throwFlag('RP', 'D', d);
@@ -1535,6 +1587,11 @@ const Game = (() => {
         const hit = closing(d, r);
         if (LOG) LOG.push({ k: inAir ? 'recv' : 'pre', hit, was: !!S.flag });
         if (hit < HARD_HIT) continue; // running with him or hand-fighting is fine
+        if (!inAir) {
+          // before the throw it takes a defender driving into him; a receiver running into a man in his way is just a bump
+          const l = Math.hypot(r.x - d.x, r.y - d.y) || 1, drive = (d.pvx * (r.x - d.x) + d.pvy * (r.y - d.y)) / l;
+          if (hit < SHOVE || drive < SHOVE * 0.5) continue;
+        }
         r.vx = r.vx * 0.2 + d.pvx * 0.3; r.vy = r.vy * 0.2 + d.pvy * 0.3; r.stun = 0.5; r.bump = d.bump = 0.3;
         fxDust(r.x, r.y);
         throwFlag(inAir ? 'PI' : 'IC', 'D', d);
@@ -1550,7 +1607,7 @@ const Game = (() => {
       const mine = r === S.qb ? S.thrown && S.t - S.throwT > 0.12 : r.wps && (inAir ? r === b.target && b.T - b.t > 0.24 : !S.thrown && r.x > S.los + 4.5);
       if (!mine) continue;
       const dx = r.x - e.x, dy = r.y - e.y, l = Math.hypot(dx, dy) || 1;
-      if (Math.abs(dx) > 2.2 || Math.abs(dy) > 2.8) continue;
+      if (Math.abs(dx) > (inAir ? 2.2 : 2.5) || Math.abs(dy) > (inAir ? 2.8 : 3)) continue;
       const nx = dx / l, ny = dy / l, c = (e.vx - r.vx) * nx + (e.vy - r.vy) * ny;
       const ok = inAir && r !== S.qb ? 3.3 : 2;
       if (c > ok) { const k = Math.min(c - ok, (ok > 3 ? 30 : 42) * dt); e.vx -= nx * k; e.vy -= ny * k; }
@@ -2016,8 +2073,8 @@ const Game = (() => {
     const diving = e.diveT > 0, up = e.pose === 'reach';
     const rx = REACH.rx + (up ? 0.12 : 0) + (diving ? 0.35 : 0);
     const ry = REACH.ry + (diving ? 0.25 : 0);
-    const h = diving ? 2.3 : up ? REACH.hUp : REACH.h;
-    if (b.z > h || b.z < 0.12) return 0;
+    const h = diving ? 2.3 : up ? REACH.hUp : REACH.h, air = e.jz || 0; // off his feet, everything is that much higher
+    if (b.z > h + air || b.z < 0.12 + air) return 0;
     const n = Math.hypot((b.x - e.x) / rx, (b.y - e.y) / ry);
     return n <= 1 ? Math.max(0.01, n) : 0;
   }
@@ -2051,13 +2108,47 @@ const Game = (() => {
       }
     }
   }
+  // A receiver leaves his feet for a ball that is going to sail over his head: he times it so his hands meet the ball
+  // at the top. How high he gets comes from agility and height. If he can simply run under it, he does.
+  const HOP_G = 16;
+  const leapOf = (e) => U.clamp(1.05 + ((e.p ? e.p.a.agi : 60) - 70) * 0.012 + ((e.p && e.p.ht ? e.p.ht : 72) - 73) * 0.03, 0.7, 1.7);
+  function goUp(b) {
+    if (b.t < 0.1) return;
+    const rem = b.T - b.t;
+    for (const e of S.ents) {
+      if (e.side !== 'O' || e.jz > 0 || e.hop === b || e.stun > 0 || !canPlayBall(e, b)) continue;
+      const land = Math.hypot(b.tx - e.x, b.ty - e.y);
+      if (b.target === e && rem > 0.08 && land / rem <= e.sp * 0.82 && !S.ents.some((d) => d.side === 'D' && !d.down && Math.hypot(d.x - b.tx, d.y - b.ty) < land - 0.4)) continue;
+      let c = null, low = false;
+      for (let t = 0.03; t < 0.8 && !low; t += 0.03) {
+        const f = ballAt(b, b.t + t), dx = f.x - e.x - e.vx * t, dy = f.y - e.y - e.vy * t;
+        if (f.z < 0.12) break;
+        if (Math.hypot(dx / 0.7, dy / 0.85) > 1) continue;
+        if (f.z <= REACH.hUp) low = true;
+        else if (f.z < REACH.hUp + leapOf(e) && (!c || f.z < c.z)) c = { t, z: f.z, dx, dy };
+      }
+      if (low || !c) continue;
+      const v = Math.sqrt(2 * HOP_G * Math.min(leapOf(e), c.z - REACH.hUp + 0.3));
+      if (c.t > v / HOP_G) continue; // not yet
+      e.hop = b; e.jv = v; e.jz = 0.01;
+      e.vx += U.clamp(c.dx / c.t, -1.5, 1.5); e.vy += U.clamp(c.dy / c.t, -1.5, 1.5);
+      pose(e, 'reach', 0.9);
+    }
+  }
+  function updateAir(dt) {
+    for (const e of S.ents) {
+      if (!(e.jz > 0)) continue;
+      e.jv -= HOP_G * dt; e.jz += e.jv * dt;
+      if (e.jz <= 0) { e.jz = 0; e.jv = 0; fxDust(e.x, e.y, 3); }
+    }
+  }
   function updateBallFlight(dt) {
     const b = S.ball;
     b.t += dt;
     const p = ballAt(b, b.t);
     b.x = p.x; b.y = p.y; b.z = p.z;
     if (b.away) { if (b.z <= 0) return looseBall('THROWN AWAY', (b.tx - b.fx) / b.T * 0.5, (b.ty - b.fy) / b.T * 0.5, -2); return; }
-    anticipate(b, 0.3);
+    anticipate(b, 0.3); goUp(b);
     if (b.t > 0.05 && touchCheck(b)) return;
     if (b.z <= 0) return looseBall('INCOMPLETE', (b.tx - b.fx) / b.T * 0.5, (b.ty - b.fy) / b.T * 0.5, -1.5);
   }
@@ -2170,9 +2261,11 @@ const Game = (() => {
       S.carrier = null; S.caught = null;
       tip({ x: car.x, y: car.y, z: 1.3, touched: new Set([car]) }, d, d.pvx * 0.25, d.pvy * 0.25 + U.rand(-1, 1), U.rand(-3, -1));
       Sim.st(M, d.p, 'pd');
-      fxPop(car.x, car.y, 1.3); tackleAnim(d, car); car.down = 1.2;
+      slam(d, car);
+      fxPop(car.x, car.y, 1.3); tackleAnim(d, car); car.down = car.hurt ? 9 : 1.2;
       return;
     }
+    if (type === 'tackle' && car.airC && car.x + 0.4 >= 100) return endPlay('td', car); // he held on through the hit in the end zone
     if (jarred(d, car)) return fumble(car, d, type === 'sack');
     endPlay(type, car, d);
   }
@@ -2180,8 +2273,8 @@ const Game = (() => {
     const imp = 0.35;
     S.fum = { car, d, sack, side: car.side, x: car.x, t: 0 };
     S.ball = { state: 'loose', x: car.x, y: car.y, z: 1.2, vx: car.vx * 0.4 + d.pvx * imp, vy: car.vy * 0.4 + d.pvy * imp + U.rand(-2, 2), vz: 5.5, spin: 0 };
-    S.carrier = null; S.aiming = false;
-    car.vx *= 0.3; car.vy *= 0.3; car.down = 1.6; car.juke = 0;
+    S.carrier = null; S.aiming = false; slam(d, car);
+    car.vx *= 0.3; car.vy *= 0.3; car.down = car.hurt ? 9 : 1.6; car.juke = 0;
     tackleAnim(d, car); d.gotUp = true;
     fxPop(car.x, car.y, 1.2);
   }
@@ -2192,7 +2285,7 @@ const Game = (() => {
     updateLooseBall(dt);
     for (const e of S.ents) {
       e.engBy = null;
-      if (e.diveT > 0) { e.diveT -= dt; e.x += e.vx * dt; e.y += e.vy * dt; if (e.diveT <= 0) { e.down = 0.8; e.vx = e.vy = 0; } continue; }
+      if (e.diveT > 0) { e.diveT -= dt; e.x += e.vx * dt; e.y += e.vy * dt; if (e.diveT <= 0) { e.down = e.hurt ? 9 : 0.8; e.vx = e.vy = 0; } continue; }
       if (e.down > 0) { e.down = Math.max(0, e.down - dt); continue; }
       if (e === S.ctrl && !S.userOff && !S.autoCtrl) { if (S.ret) controlCarrier(e, dt, -1); else controlDefender(e, dt); } else moveToward(e, b.x + b.vx * 0.2, b.y + b.vy * 0.2, e.sp, dt, 30);
     }
@@ -2207,6 +2300,24 @@ const Game = (() => {
     best.vx *= 0.3; best.vy *= 0.3; best.down = 9; // he falls on it
     endPlay('fumble', F.car, null);
   }
+  // ---- injuries. They come from the hits you see: the harder the collision and the more tired the man, the likelier he
+  // stays down. He limps off, his backup comes in, and he may miss the next few plays, the game, or weeks.
+  const HURT = 14.5;
+  const AILS = [['Bruised ribs', 'Sore shoulder', 'Twisted ankle'], ['Ankle sprain', 'Bruised thigh', 'Shoulder sprain'], ['Hamstring strain', 'Knee sprain', 'Cracked ribs'], ['Broken hand', 'Torn knee ligament', 'Broken collarbone']];
+  function slam(d, car) {
+    const c = closing(d, car), wt = (e) => Math.sqrt((e.p ? e.p.wt : 220) / 220);
+    hurt(car, c * wt(d)); hurt(d, c * wt(car) * 0.9);
+  }
+  function hurt(e, force) {
+    if (LOG) LOG.push({ k: 'slam', force });
+    if (!e.p || e.hurt || S.conv && S.hurts.length || League.state.settings.injuries === 'off') return;
+    const over = force - (HURT + (e.p.a.str - 65) * 0.03 - (1 - e.en) * 1.5);
+    if (over <= 0) return;
+    const r = Math.random() + Math.min(0.3, over * 0.08), lv = r < 0.55 ? -1 : r < 0.75 ? 0 : r < 0.95 ? 1 : r < 1.15 ? 2 : 3;
+    const h = lv < 0 ? { n: 'Shaken up', w: 0, back: (M.pl || 0) + U.randInt(4, 8) } : { n: U.pick(AILS[lv]), w: lv ? U.randInt([1, 3, 6][lv - 1], [2, 5, 10][lv - 1]) : 0 };
+    e.hurt = true; M.inj[e.p.id] = h; S.hurts.push(e.p);
+  }
+  const hurtTxt = (h) => (h.back ? 'OUT A FEW PLAYS' : h.w ? `${h.n.toUpperCase()} · OUT ${h.w} WEEK${h.w > 1 ? 'S' : ''}` : `${h.n.toUpperCase()} · OUT FOR THE GAME`);
   function missTackle(d, car) {
     // he keeps going on his own line, past the runner, and ends up on the ground
     const t = 0.3, v = Math.hypot(d.pvx, d.pvy) || 1, k = Math.max(5, Math.min(v, 9)) / v;
@@ -2268,7 +2379,7 @@ const Game = (() => {
       }
     }
     for (const e of S.ents) {
-      if (e.diveT > 0) { e.diveT -= dt; e.x += e.vx * dt; e.y += e.vy * dt; if (e.diveT <= 0) { e.down = 0.8; e.vx = e.vy = 0; } continue; }
+      if (e.diveT > 0) { e.diveT -= dt; e.x += e.vx * dt; e.y += e.vy * dt; if (e.diveT <= 0) { e.down = e.hurt ? 9 : 0.8; e.vx = e.vy = 0; } continue; }
       if (e.down > 0) { e.down -= dt; if (e.down <= 0) e.down = 0; continue; }
       if (e === c) { if (!S.userOff && !S.autoCtrl) controlCarrier(e, dt, -1); else carrierAI(e, dt, -1); continue; }
       if (e.side === 'O') {
@@ -2322,7 +2433,7 @@ const Game = (() => {
   function catchBall(e) {
     S.ball = { state: 'held', holder: e, x: e.x, y: e.y, z: 0.6 };
     S.carrier = e;
-    S.caught = e; S.catchT = S.t;
+    S.caught = e; S.catchT = S.t; e.airC = e.jz > 0;
     pose(e, 'reach', 0.12);
     // pass-rush engagements break up quickly once the ball is caught downfield
     for (const d of S.ents) if (d.side === 'D' && d.engBy) d.engUntil = Math.min(d.engUntil, S.t + U.rand(0.15, 0.5));
@@ -2362,7 +2473,7 @@ const Game = (() => {
     let gain = Math.round(spot - los);
     if (type === 'td') gain = 100 - los;
     if (car) { car.vx *= 0.55; car.vy *= 0.55; }
-    if (tackler) tackleAnim(tackler, car);
+    if (tackler) { slam(tackler, car); tackleAnim(tackler, car); }
     const r = { type, gain, why, car, tackler, playT: S.t };
     if (car && !F) r.at = car.x; // the ball is spotted where he went down, not where he slides to
     S.result = r;
@@ -2426,7 +2537,7 @@ const Game = (() => {
     }
     // The clock keeps running only after a tackle in bounds. Out of bounds, incomplete passes, scores, changes of
     // possession and penalties stop it until the next snap.
-    S.clk = ['tackle', 'sack'].includes(r.type) && !conv && !S.flag && !S.ret && !(S.down === 4 && outcome(r).to);
+    S.clk = ['tackle', 'sack'].includes(r.type) && !conv && !S.flag && !S.ret && !S.hurts.length && !(S.down === 4 && outcome(r).to); // play also stops for an injured man
     S.pc = 20;
     S.toSeen = false;
     callPlay(r);
@@ -2508,6 +2619,9 @@ const Game = (() => {
   // Player cards with what each man just did and his line for the game, plus any milestone or record.
   function tellStats() {
     const { cards, notes } = Feats.flush(M);
+    for (const p of S.hurts) { const i = cards.findIndex((c) => c.p === p); if (i >= 0) cards.splice(i, 1); } // one card per man: the injury matters more
+    cards.unshift(...S.hurts.filter((p) => M.inj[p.id]).map((p) => ({ p, bad: true, did: M.inj[p.id].back ? 'SHAKEN UP' : 'INJURED', total: hurtTxt(M.inj[p.id]) })));
+    S.hurts = [];
     const el = document.getElementById('statCards'), nl = document.getElementById('feats');
     if (!el || !nl || (!cards.length && !notes.length)) return;
     const face = (p) => {
@@ -2623,7 +2737,8 @@ const Game = (() => {
     S.offT = kick; S.defT = recv; S.userOff = kick === S.user;
     setSides();
     S.conv = false; S.los = 35; S.down = 1; S.togo = 10; S.clk = false; S.off = []; S.refs = []; S.flag = null; S.flagFx = null; S.cut = false; S.set = true;
-    const ku = Sim.unit(kick), ru = Sim.unit(recv);
+    S.hurts = [];
+    const ku = Sim.unit(kick, M), ru = Sim.unit(recv, M);
     S.ou = ku; S.du = ru;
     const E = [];
     const kent = blankEnt(ku.k, 'O', 'K', 29, C - 1);
@@ -2808,7 +2923,8 @@ const Game = (() => {
     hideBar(); setHint('');
     setSides();
     const kick = S.offT, recv = S.defT;
-    const ou = Sim.unit(kick), du = Sim.unit(recv);
+    S.hurts = [];
+    const ou = Sim.unit(kick, M), du = Sim.unit(recv, M);
     const r = Sim.punt(M, kick, recv, S.los);
     const tb = S.los + r.dist >= 100;
     const land = Math.min(S.los + r.dist, 106);
@@ -2914,7 +3030,7 @@ const Game = (() => {
     hideBar(); setHint('');
     if (!cpu) { S.offT = S.user; S.defT = S.opp; S.userOff = true; }
     setSides(type === 'XP');
-    const ou = Sim.unit(S.offT), du = Sim.unit(S.defT);
+    const ou = Sim.unit(S.offT, M), du = Sim.unit(S.defT, M);
     S.ou = ou; S.du = du;
     const k = ou.k;
     const spotX = 100 - d + 10, lineX = spotX + 7;
@@ -3294,7 +3410,12 @@ const Game = (() => {
         <tr><td>Rushing yards</td><td class="num">${a.ry}</td><td class="num">${b.ry}</td></tr>
         <tr><td>Total yards</td><td class="num">${a.py + a.ry}</td><td class="num">${b.py + b.ry}</td></tr>
         <tr><td>Interceptions thrown</td><td class="num">${a.tos}</td><td class="num">${b.tos}</td></tr>
-        <tr><td>Penalties (yards)</td><td class="num">${M.pen[S.user].n} (${M.pen[S.user].y})</td><td class="num">${M.pen[S.opp].n} (${M.pen[S.opp].y})</td></tr></table>`;
+        <tr><td>Penalties (yards)</td><td class="num">${M.pen[S.user].n} (${M.pen[S.user].y})</td><td class="num">${M.pen[S.opp].n} (${M.pen[S.opp].y})</td></tr></table>${hurtList()}`;
+  }
+  function hurtList() {
+    const out = Object.keys(M.inj).filter((id) => !(M.inj[id].back <= M.pl)).map((id) => ({ p: League.player(id), h: M.inj[id] })).filter((x) => x.p);
+    if (!out.length) return '';
+    return `<h3>INJURIES</h3><table class="tbl">${out.map(({ p, h }) => `<tr><td>${U.esc(League.team(side(p.id) === null ? p.team : side(p.id)).abbr)}</td><td>${p.pos} ${U.esc(p.fn[0] + '. ' + p.ln)}</td><td>${hurtTxt(h)}</td></tr>`).join('')}</table>`;
   }
   // which side of this game a player is on
   const sideCache = {};
@@ -3712,7 +3833,7 @@ const Game = (() => {
     const postsTo = (y) => { while (parts.length && parts[0][0] <= y) { const p = parts.shift(); drawGoal(p[1], p[2]); } };
     for (const e of list) {
       postsTo(e.y);
-      const sx = sxOf(e.x), sy = syOf(e.y);
+      const sx = sxOf(e.x), sy = syOf(e.y) - Math.round((e.jz || 0) * ZP);
       if (sx < -20 || sx > W + 20) continue;
       const moving = Math.hypot(e.vx, e.vy) > 0.5;
       const frame = e.pose === 'reach' ? (moving ? 4 + (Math.floor(e.anim) % 2) : 3) : moving ? 1 + (Math.floor(e.anim) % 2) : 0;
@@ -3737,6 +3858,7 @@ const Game = (() => {
       else if (e.held) ang = -f * 0.35; // yanked back
       else if (e.down > 0) ang = f * Math.PI / 2;
       else if (e.diveT > 0) ang = (e.vx >= 0 ? 1 : -1) * S.dir * 1.1;
+      else if (e.hurt && moving) ang = Math.sin(e.anim * 1.6) * 0.16; // limping off
       if (ang) {
         ctx.save();
         ctx.translate(sx + ox, sy - (e.down > 0 ? 3 : 6));
@@ -3768,6 +3890,13 @@ const Game = (() => {
       if (!h) continue;
       const ax = sxOf(h.x), ay = syOf(h.y) - 10, bx = sxOf(e.x), by = syOf(e.y) - 14, n = Math.max(3, Math.round(Math.hypot(bx - ax, by - ay)));
       for (let i = 0; i <= n; i++) { ctx.fillStyle = i > n - 3 ? '#e3b08a' : h.kit.jersey; ctx.fillRect(Math.round(U.lerp(ax, bx, i / n)), Math.round(U.lerp(ay, by, i / n)), 2, 2); }
+    }
+    // a hurt man: a small red cross over him until he is off the field
+    for (const e of list) {
+      if (!e.hurt) continue;
+      const x = sxOf(e.x), y = syOf(e.y) - (e.down > 0 ? 17 : 30);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 4, y - 4, 9, 9);
+      ctx.fillStyle = '#e0202c'; ctx.fillRect(x - 1, y - 3, 3, 7); ctx.fillRect(x - 3, y - 1, 7, 3);
     }
     // the man the flag is on
     if (S.flag && S.flag.e && S.flag.kind !== 'DG' && (S.phase === 'flag' || S.phase === 'dead')) {

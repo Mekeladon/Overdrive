@@ -100,14 +100,17 @@ The same files also run as a claude.ai artifact.
 - Quarters default to 2 minutes of real clock (Settings → Quarter length).
 - Timeouts: three per team each half (two in overtime), shown as marks under the team name. A timeout only stops the clock until the next snap. The other team uses its own when it is behind late or driving at the end of a half.
 - Players walk back to the line between plays. Kickoffs, safeties and quarter breaks use a short fade.
-- Penalties: false start, encroachment, delay of game, holding, illegal contact, pass interference, face mask, roughing the passer, block in the back. The team that was fouled accepts or declines (keys 1 and 2).
+- The offense can snap the ball as soon as it is set, ready or not on the other side. Defenders who are still getting lined up play from where they are, and one on the wrong side of the ball is offside (5 yards, and the play goes on). Computer teams do this too when they hurry with the clock running.
+- Penalties: false start, encroachment, offside, delay of game, holding, illegal contact, pass interference, face mask, roughing the passer, block in the back. The team that was fouled accepts or declines (keys 1 and 2).
 
 ## What you see is what you get
 
 Nothing on the field is decided by a hidden roll. Ratings change what players can do, and chance only affects what they try (an aim, a route to the ball, a grab), which you then see.
 
 - Tackles: square contact brings the runner down, a glancing hit slides off. A juke makes him a smaller target.
-- Catches: decided by where the ball meets the hands. Off the fingertips it pops up and is live.
+- Catches: decided by where the ball meets the hands. Off the fingertips it usually falls incomplete.
+- Jumping: a receiver goes up for a ball that would sail over his head when he can't run under it. How high depends on agility and height, and he has to land in bounds.
+- Injuries: only from very hard hits, sooner if a man is tired. He goes down with a red cross over him, limps off and his backup comes in. He can miss a few plays, the game, or weeks (`slam` and `hurt` in `js/game.js`; `p.inj` in the save). Simulated games have them too. Settings can turn them off.
 - Fumbles: only on violent hits. The ball is live and whoever reaches it first has it.
 - Kicks: good when the ball passes between the posts and over the bar. The green zone is the width of the posts. The rush keeps coming: wait too long (about 2 to 3 seconds) and it reaches the holder and blocks the kick.
 - Fouls: each one is a visible act and is flagged every time (rules are listed above `PEN` in `js/game.js`).

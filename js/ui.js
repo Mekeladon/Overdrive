@@ -85,6 +85,7 @@ const UI = (() => {
     const ovr = p.st === 'P' ? p.scout : p.ovr;
     const attr = o.act ? `data-act="${o.act}" data-pid="${p.id}"` : `data-player="${p.id}"`;
     const tags = [];
+    if (p.inj) tags.push(`<span class="tag hurt">OUT ${p.inj.w}W</span>`);
     if (p.exp === 0 && p.st === 'A') tags.push('<span class="tag">R</span>');
     if (p.st === 'R') tags.push(p.hof ? '<span class="tag gold">HOF</span>' : '<span class="tag">RET</span>');
     return `<div class="pc ${o.cls || ''} ${o.sel ? 'sel' : ''}" ${attr} style="--c1:${t.c1};--c2:${t.c2};--tx:${textOn(t.c1)}">
@@ -375,6 +376,8 @@ const UI = (() => {
         <div class="pix" style="font-size:16px;margin:8px 0"><span class="${us > them ? 'good' : us < them ? 'bad' : ''}">${us > them ? 'W' : us < them ? 'L' : 'T'} ${us}-${them}</span> ${g2.h === L.user ? 'vs' : '@'} ${esc(T(opp).name)}</div>
         <button class="btn sm" data-box="${g2.id}">VIEW BOX SCORE</button></div>`;
     }
+    const out = [L.user, g ? (g.h === L.user ? g.a : g.h) : null].filter(has).map((tid) => [tid, League.roster(tid).filter((p) => p.inj).sort((a, b) => b.ovr - a.ovr)]).filter((x) => x[1].length);
+    if (out.length) lastHTML += `<div class="panel"><h2>INJURIES</h2>${out.map(([tid, men]) => `<p>${logo(tid)}${men.map((p) => `${p.pos} ${plink(p, 1)} <small>${esc(p.inj.n)}, ${p.inj.w} wk</small>`).join(' · ')}</p>`).join('')}</div>`;
     const conf = T(L.user).conf;
     const cs = League.confStandings(conf);
     const ministand = `<div class="panel"><h2>${conf} STANDINGS</h2><table class="tbl"><tr><th>#</th><th>TEAM</th><th class="num">W-L-T</th><th class="num">PF</th><th class="num">PA</th></tr>
@@ -882,6 +885,8 @@ const UI = (() => {
         <br><small>Before you throw, tap the screen, use the on-screen button or press Q to switch between a high lob and a flat bullet.</small></p>
       <p><label>Defense: <select data-change="defense">${opt('play', s.defense || 'play', 'Play defense (control a defender)')}${opt('sim', s.defense, 'Simulate opponent drives')}</select></label>
         <br><small>You can still sim any single drive with the SIM DRIVE button.</small></p>
+      <p><label>Injuries: <select data-change="injuries">${opt('on', s.injuries || 'on', 'On')}${opt('off', s.injuries, 'Off')}</select></label>
+        <br><small>Very hard hits can hurt a player for a few plays, the game, or several weeks. His backup steps in by himself.</small></p>
     </div>
     <div class="panel"><h2>SAVE DATA</h2>
       <p>You are playing <b class="gold">save ${Slots.cur}</b> of ${Slots.N}. <button class="btn sm" data-act="saves">ALL SAVES</button></p>
@@ -932,7 +937,7 @@ const UI = (() => {
       </div>
       <div class="card-body">
         <div class="info-grid">
-          <div><span>Age:</span> ${p.age}</div><div><span>Height:</span> ${fmtHt(p.ht)}</div><div><span>Weight:</span> ${p.wt} lbs</div>
+          ${p.inj ? `<div><span>Injury:</span> <b class="bad">${esc(p.inj.n)}, out ${p.inj.w} week${p.inj.w > 1 ? 's' : ''}</b></div>` : ''}<div><span>Age:</span> ${p.age}</div><div><span>Height:</span> ${fmtHt(p.ht)}</div><div><span>Weight:</span> ${p.wt} lbs</div>
           <div><span>Experience:</span> ${p.st === 'P' ? 'Prospect' : p.exp === 0 ? 'Rookie' : p.exp + ' yr' + (p.exp > 1 ? 's' : '')}</div>
           <div><span>Hometown:</span> ${esc(p.home)}</div><div><span>College:</span> ${esc(p.col ? p.col.n : '—')}</div>
           <div style="grid-column: span 2"><span>Drafted:</span> ${esc(draft)}</div>
@@ -1274,6 +1279,7 @@ const UI = (() => {
       case 'passType': L.settings.passType = val; League.save(); break;
       case 'defense': L.settings.defense = val; League.save(); break;
       case 'gameSpeed': L.settings.gameSpeed = val; League.save(); break;
+      case 'injuries': L.settings.injuries = val; League.save(); break;
       case 'labels': L.settings.labels = val; League.save(); break;
     }
     render();
