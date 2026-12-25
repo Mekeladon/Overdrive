@@ -392,7 +392,9 @@ const Game = (() => {
     const user = { helmet: ut.c1, jersey: ut.c1, trim: ut.c2, pants: '#ececec', socks: ut.c1 };
     const similar = colorDist(ut.c1, ot.c1) < 130;
     const opp = similar
-      ? { helmet: ot.c1, jersey: '#f4f4f4', trim: ot.c1, pants: U.luminance(ot.c2) < 0.25 ? '#bdbdbd' : ot.c2, socks: ot.c1 }
+      ? U.luminance(ut.c1) > 0.6 && U.luminance(ot.c2) < 0.5 // you are the light team: white would look the same, so they wear their dark color
+        ? { helmet: ot.c1, jersey: ot.c2, trim: ot.c1, pants: ot.c1, socks: ot.c2 }
+        : { helmet: ot.c1, jersey: '#f4f4f4', trim: ot.c1, pants: U.luminance(ot.c2) < 0.25 ? '#bdbdbd' : ot.c2, socks: ot.c1 }
       : { helmet: ot.c1, jersey: ot.c1, trim: ot.c2, pants: U.luminance(ot.c2) < 0.2 ? '#c9c9c9' : ot.c2, socks: ot.c2 };
     return { user, opp };
   }

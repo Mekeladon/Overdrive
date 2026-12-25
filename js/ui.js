@@ -33,6 +33,7 @@ const UI = (() => {
   const fmtHt = (h) => `${Math.floor(h / 12)}'${h % 12}"`;
   const recStr = (r) => `${r.w}-${r.l}${r.t ? '-' + r.t : ''}`;
   const textOn = (hex) => (U.luminance(hex) > 0.62 ? '#111' : '#fff');
+  const inkOn = (hex) => `color:${textOn(hex)}${textOn(hex) === '#111' ? ';--sh:none' : ''}`; // dark text on a light team color needs no black shadow
   const fmtN = (n) => Number(n || 0).toLocaleString('en-US');
 
   // ================================================================ award look-up (icon, color, short label)
@@ -89,7 +90,7 @@ const UI = (() => {
     if (p.inj) tags.push(`<span class="tag hurt">OUT ${p.inj.w}W</span>`);
     if (p.exp === 0 && p.st === 'A') tags.push('<span class="tag">R</span>');
     if (p.st === 'R') tags.push(p.hof ? '<span class="tag gold">HOF</span>' : '<span class="tag">RET</span>');
-    return `<div class="pc ${o.cls || ''} ${isMine(p) ? 'mine' : ''} ${o.sel ? 'sel' : ''}" ${attr} style="--c1:${t.c1};--c2:${t.c2};--tx:${textOn(t.c1)}">
+    return `<div class="pc ${o.cls || ''} ${isMine(p) ? 'mine' : ''} ${o.sel ? 'sel' : ''}" ${attr} style="--c1:${t.c1};--c2:${t.c2};--tx:${textOn(t.c1)}${textOn(t.c1) === '#111' ? ';--sh:none' : ''}">
       <div class="pc-top"><span class="pc-pos">${esc(o.slot || p.pos)}</span><span class="pc-num">${p.num ? '#' + p.num : ''}</span></div>
       <div class="pc-por"><img class="px" src="${Sprites.portraitURL(p)}" alt=""><div class="pc-ovr">${ovr}</div>${tags.length ? `<div class="pc-tags">${tags.join('')}</div>` : ''}</div>
       <div class="pc-name">${esc(p.fn[0] + '. ' + p.ln)}</div>
@@ -223,7 +224,7 @@ const UI = (() => {
     for (let i = 0; i <= 12; i++) x.fillRect(i * 20, 0, 1, 96);
     x.fillRect(0, 0, 240, 2); x.fillRect(0, 94, 240, 2);
     const teams = DATA.teams;
-    const a = teams[U.randInt(0, 5)], b = teams[U.randInt(6, 11)];
+    const a = U.pick(teams.filter((t) => t.conf === 'WFC')), b = U.pick(teams.filter((t) => t.conf === 'EFC'));
     const kitA = { helmet: a.c1, jersey: a.c1, trim: a.c2, pants: '#ececec', socks: a.c1 };
     const kitB = { helmet: b.c1, jersey: '#f4f4f4', trim: b.c1, pants: b.c2, socks: b.c1 };
     for (let i = 0; i < 6; i++) {
@@ -268,7 +269,7 @@ const UI = (() => {
 
   function newGameScreen() {
     const card = (t, i) => `
-      <div class="team-card ${i === pickTeam ? 'sel' : ''}" data-act="pickteam" data-i="${i}" style="background:${t.c1}">
+      <div class="team-card ${i === pickTeam ? 'sel' : ''}" data-act="pickteam" data-i="${i}" style="background:${t.c1};${inkOn(t.c1)}">
         <img class="px" src="${Sprites.teamLogoCanvas(t).toDataURL()}" alt="">
         <div class="tn">${esc(t.name.toUpperCase())}</div>
         <div class="tc">${esc(t.city)}</div>
@@ -278,7 +279,7 @@ const UI = (() => {
     $app().innerHTML = `
       <div class="content">
         <div class="panel"><h2>NEW FRANCHISE</h2>
-          <p>Pick the team you will coach in the ${DATA.leagueName}. Every player on all 12 teams is tracked — stats, awards and rings persist season after season.</p>
+          <p>Pick the team you will coach in the ${DATA.leagueName}. Every player on all ${DATA.teams.length} teams is tracked — stats, awards and rings persist season after season.</p>
           <label>Coach name: <input type="text" id="coachName" value="Coach ${esc(DATA.lastNames[U.randInt(0, 80)])}" maxlength="24"></label>
           <label>Season: <select id="seasonLen">${League.SEASON_LENGTHS.map((n) => `<option value="${n}" ${n === newLen ? 'selected' : ''}>${n} games</option>`).join('')}</select></label>
         </div>
@@ -311,7 +312,7 @@ const UI = (() => {
       ['teams', 'TEAMS'], ['history', 'HISTORY'], ['trade', nOff ? `TRADES (${nOff})` : 'TRADES'], ['fa', 'FREE AGENTS'], ['settings', 'SETTINGS']];
     const hot = (k) => (k === 'home' && ['draft', 'awards', 'offseason', 'probowl'].includes(L.phase)) || (k === 'trade' && nOff > 0);
     $app().innerHTML = `
-      <div class="hub-head" style="background:${t.c1}; border-bottom:6px solid ${t.c2}; color:${textOn(t.c1)}">
+      <div class="hub-head" style="background:${t.c1}; border-bottom:6px solid ${t.c2}; ${inkOn(t.c1)}">
         ${logo(L.user, '')}
         <div><div class="hn">${esc(t.city.toUpperCase())} ${esc(t.name.toUpperCase())}</div>
           <div class="hs">${esc(L.coach.name)} · ${L.phase === 'regular' || L.phase === 'playoffs' ? recStr(rec) : 'Career ' + L.coach.w + '-' + L.coach.l + (L.coach.t ? '-' + L.coach.t : '')} · ${t.conf}</div></div>
@@ -360,7 +361,7 @@ const UI = (() => {
       </div>`;
     } else if (L.phase === 'playoffs') {
       const alive = League.currentGames().some((x) => x.h === L.user || x.a === L.user);
-      const bye = L.po.round === 0 && (L.po.seeds.WFC[0] === L.user || L.po.seeds.EFC[0] === L.user);
+      const bye = L.po.round === 0 && L.po.seeds.WFC.length === 3 && (L.po.seeds.WFC[0] === L.user || L.po.seeds.EFC[0] === L.user);
       main = `<div class="panel center"><h2>${esc(L.po.names[L.po.round].toUpperCase())}</h2>
         <p>${bye ? 'Your team earned a first-round BYE as the #1 seed! Watch the Wild Card round.' : alive ? '' : 'Your season is over. Sim the rest of the playoffs to crown a champion.'}</p>
         <button class="btn go big" data-act="simround">SIM ${esc(L.po.names[L.po.round].toUpperCase())}</button></div>`;
@@ -471,7 +472,7 @@ const UI = (() => {
     const t = T(ch.t);
     const pbh = (L.pbHist || []).find((h) => h.y === y);
     const apIds = st.apTeam === 'AP2' ? aw.AP2 : (aw.AP1 || aw.ALL);
-    return `<div class="panel center" style="background:${t.c1};color:${textOn(t.c1)}">
+    return `<div class="panel center" style="background:${t.c1};${inkOn(t.c1)}">
         <img class="px" src="${Sprites.iconURL('trophy')}" style="width:72px">
         <div class="pix" style="font-size:20px;margin:10px 0;text-shadow:3px 3px 0 #000">${esc(t.city.toUpperCase())} ${esc(t.name.toUpperCase())}</div>
         <div class="pix" style="font-size:11px;text-shadow:2px 2px 0 #000">${y} ${DATA.bowlName.toUpperCase()} CHAMPIONS · ${ch.score} OVER THE ${esc(T(ch.ru).name.toUpperCase())}</div>
@@ -593,7 +594,7 @@ const UI = (() => {
     else if (st.teamSub === 'list') body = rosterTable(tid, isUser);
     else body = depthChart(tid, isUser);
     const titles = t.hist.filter((h) => h.res.includes('Champion')).map((h) => h.y);
-    return `<div class="panel" style="background:${t.c1};color:${textOn(t.c1)}">
+    return `<div class="panel" style="background:${t.c1};${inkOn(t.c1)}">
         <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
           <img class="px" src="${Sprites.teamLogoURL(tid)}" style="width:96px">
           <div style="flex:1"><div class="pix" style="font-size:18px;text-shadow:2px 2px 0 #000">${esc(t.city.toUpperCase())} ${esc(t.name.toUpperCase())}</div>
@@ -682,7 +683,7 @@ const UI = (() => {
     if (st.teamView !== null) return teamPage(st.teamView);
     const L = LS();
     const rec = League.standings();
-    const card = (t) => `<div class="team-card" data-team="${t.id}" style="background:${t.c1}">
+    const card = (t) => `<div class="team-card" data-team="${t.id}" style="background:${t.c1};${inkOn(t.c1)}">
         <img class="px" src="${Sprites.teamLogoURL(t.id)}"><div class="tn">${esc(t.name.toUpperCase())}</div>
         <div class="tc">${esc(t.city)} · ${recStr(rec[t.id])}</div><div class="tc">OVR ${League.teamRating(t.id).ovr}</div></div>`;
     return ['WFC', 'EFC'].map((c) => `<div class="panel"><h2>${DATA.conferences[c].name.toUpperCase()}</h2><div class="team-grid">${L.teams.filter((t) => t.conf === c).map(card).join('')}</div></div>`).join('');
@@ -695,10 +696,10 @@ const UI = (() => {
       const cs = League.confStandings(conf);
       return `<div class="panel"><h2>${DATA.conferences[conf].name.toUpperCase()}</h2><div class="scroll-x"><table class="tbl">
         <tr><th>SEED</th><th>TEAM</th><th class="num">W</th><th class="num">L</th><th class="num">T</th><th class="num">PCT</th><th class="num">CONF</th><th class="num">PF</th><th class="num">PA</th><th class="num">DIFF</th><th class="num">STRK</th></tr>
-        ${cs.map((r, i) => `<tr class="${r.id === L.user ? 'me' : ''}"><td>${i < 3 ? `<span class="tag ${i === 0 ? 'gold' : 'grn'}">${i + 1}</span>` : i + 1}</td><td>${logo(r.id)}${tlink(r.id, true)}</td>
+        ${cs.map((r, i) => `<tr class="${r.id === L.user ? 'me' : ''}"><td>${i < League.poTeams() ? `<span class="tag ${i === 0 ? 'gold' : 'grn'}">${i + 1}</span>` : i + 1}</td><td>${logo(r.id)}${tlink(r.id, true)}</td>
           <td class="num">${r.w}</td><td class="num">${r.l}</td><td class="num">${r.t}</td><td class="num">${r.pct.toFixed(3).replace(/^0/, '')}</td>
           <td class="num">${r.cw}-${r.cl}${r.ct ? '-' + r.ct : ''}</td><td class="num">${r.pf}</td><td class="num">${r.pa}</td><td class="num ${r.pf - r.pa > 0 ? 'good' : r.pf - r.pa < 0 ? 'bad' : ''}">${r.pf - r.pa > 0 ? '+' : ''}${r.pf - r.pa}</td><td class="num">${r.strk}</td></tr>`).join('')}
-        </table></div><p class="muted">Top 3 in each conference make the playoffs. The #1 seed gets a bye to the conference championship.</p></div>`;
+        </table></div><p class="muted">Top ${League.poTeams()} in each conference make the playoffs. ${League.poTeams() === 4 ? '#1 hosts #4 and #2 hosts #3.' : 'The #1 seed gets a bye to the conference championship.'}</p></div>`;
     };
     let bracket = '';
     if (L.po) {
@@ -968,7 +969,7 @@ const UI = (() => {
       <div class="card-head" style="background:linear-gradient(135deg, ${t.c1} 0%, ${t.c1} 62%, ${t.c2} 100%)">
         <div class="bignum">${p.num || ''}</div>
         <div class="portrait"><img class="px" src="${Sprites.portraitURL(p)}"></div>
-        <div class="who" style="color:${textOn(t.c1)}">
+        <div class="who" style="${inkOn(t.c1)}">
           <div class="pfirst">${esc(p.fn.toUpperCase())}</div><div class="pname">${esc(p.ln.toUpperCase())}</div>
           <div class="pmeta">${p.num ? '#' + p.num + ' · ' : ''}${DATA.positions[p.pos].name} · ${has(tid) ? logo(tid) : ''}${esc(status)}</div>
           <div>${starsHTML(ovrShown)}</div>
@@ -1194,7 +1195,7 @@ const UI = (() => {
       const n = +el.dataset.n;
       Dialog.ask(`Delete save ${n} (${Slots.label(Slots.info(n))}) forever, on every device? This cannot be undone.`, () => { League.wipe(n); savesScreen(); }, 'DELETE', 'warn');
     },
-    newgame: () => { if (!Slots.empty()) return noRoom(); pickTeam = U.randInt(0, 11); newLen = 16; newGameScreen(); },
+    newgame: () => { if (!Slots.empty()) return noRoom(); pickTeam = U.randInt(0, DATA.teams.length - 1); newLen = 16; newGameScreen(); },
     pickteam: (el) => { pickTeam = +el.dataset.i; const name = document.getElementById('coachName').value; newLen = +document.getElementById('seasonLen').value; newGameScreen(); document.getElementById('coachName').value = name; },
     startleague: () => {
       const name = (document.getElementById('coachName').value || 'Coach').trim(), len = +document.getElementById('seasonLen').value;

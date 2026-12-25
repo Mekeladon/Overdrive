@@ -80,22 +80,22 @@ label { color: var(--dim); }
 .title-field { margin: 0 auto 26px; display: block; width: 480px; max-width: 100%; height: auto; box-shadow: 0 0 0 4px var(--line); }
 
 /* ---------- team picker ---------- */
-.team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+.team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(190px, 22%), 1fr)); gap: 14px; }
 .team-card { padding: 10px; cursor: pointer; text-align: center; color: #fff; position: relative;
   box-shadow: 0 0 0 3px var(--line), inset -4px -4px 0 rgba(0,0,0,0.3), inset 4px 4px 0 rgba(255,255,255,0.15); }
 .team-card.sel { outline: 4px solid var(--gold); outline-offset: 3px; }
 .team-card img { width: 84px; }
-.team-card .tn { font-family: var(--pix); font-size: 12px; margin-top: 6px; text-shadow: 2px 2px 0 #000; }
+.team-card .tn { font-family: var(--pix); font-size: 12px; margin-top: 6px; text-shadow: var(--sh, 2px 2px 0 #000); }
 .team-card .tc { font-size: 18px; opacity: 0.85; }
 
 /* ---------- hub ---------- */
 .hub-head { display: flex; align-items: center; gap: 14px; padding: 10px 18px; color: #fff;
   box-shadow: 0 3px 0 var(--line); position: sticky; top: 0; z-index: 5; }
 .hub-head img { width: 64px; }
-.hub-head .hn { font-family: var(--pix); font-size: 16px; text-shadow: 2px 2px 0 #000; }
+.hub-head .hn { font-family: var(--pix); font-size: 16px; text-shadow: var(--sh, 2px 2px 0 #000); }
 .hub-head .hs { font-size: 20px; opacity: 0.9; }
 .hub-head .spacer { flex: 1; }
-.hub-head .yr { font-family: var(--pix); font-size: 11px; text-align: right; text-shadow: 2px 2px 0 #000; line-height: 1.8; }
+.hub-head .yr { font-family: var(--pix); font-size: 11px; text-align: right; text-shadow: var(--sh, 2px 2px 0 #000); line-height: 1.8; }
 .nav { display: flex; flex-wrap: wrap; gap: 4px; padding: 10px 14px; background: #0b0e18; box-shadow: 0 3px 0 var(--line); }
 .nav button { font-family: var(--pix); font-size: 9px; padding: 9px 10px; background: var(--panel2); color: var(--dim);
   border: 0; cursor: pointer; box-shadow: 0 0 0 2px var(--line); }
@@ -159,9 +159,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 19px; }
 .card-head .portrait { width: 144px; height: 144px; background: rgba(0,0,0,0.25); box-shadow: 0 0 0 4px var(--line), inset 0 0 0 3px rgba(255,255,255,0.2); }
 .card-head .portrait img { width: 144px; height: 144px; }
 .card-head .who { flex: 1; min-width: 240px; }
-.card-head .pname { font-family: var(--pix); font-size: 22px; text-shadow: 3px 3px 0 #000; line-height: 1.3; }
-.card-head .pfirst { font-family: var(--pix); font-size: 12px; opacity: 0.9; text-shadow: 2px 2px 0 #000; }
-.card-head .pmeta { font-size: 22px; margin-top: 6px; text-shadow: 2px 2px 0 #000; }
+.card-head .pname { font-family: var(--pix); font-size: 22px; text-shadow: var(--sh, 3px 3px 0 #000); line-height: 1.3; }
+.card-head .pfirst { font-family: var(--pix); font-size: 12px; opacity: 0.9; text-shadow: var(--sh, 2px 2px 0 #000); }
+.card-head .pmeta { font-size: 22px; margin-top: 6px; text-shadow: var(--sh, 2px 2px 0 #000); }
 .card-head .ovr { text-align: center; font-family: var(--pix); background: rgba(0,0,0,0.35); padding: 10px 14px; box-shadow: 0 0 0 3px var(--line); }
 .card-head .ovr .n { font-size: 34px; color: var(--gold); text-shadow: 3px 3px 0 #000; }
 .card-head .ovr .l { font-size: 8px; margin-top: 6px; }
@@ -248,7 +248,7 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 19px; }
 .pc.mine:not(.own .pc)::after { content: 'YOURS'; position: absolute; left: 50%; top: -7px; transform: translateX(-50%); background: var(--mine); color: #06222c; font: 7px var(--pix); padding: 3px 5px 2px; }
 .pc.sel { box-shadow: 0 0 0 3px var(--gold), 0 0 0 6px var(--line), inset 0 0 0 2px var(--gold); transform: translateY(-3px); }
 .pc-top { display: flex; justify-content: space-between; align-items: center; background: var(--c1); color: var(--tx); padding: 4px 6px;
-  font-family: var(--pix); font-size: 8px; border-bottom: 3px solid var(--c2); text-shadow: 1px 1px 0 rgba(0,0,0,0.5); }
+  font-family: var(--pix); font-size: 8px; border-bottom: 3px solid var(--c2); text-shadow: var(--sh, 1px 1px 0 rgba(0,0,0,0.5)); }
 .pc-por { position: relative; margin: 6px auto 2px; width: 72px; height: 72px; background: linear-gradient(180deg, rgba(255,255,255,0.08), rgba(0,0,0,0.25));
   box-shadow: 0 0 0 2px var(--line); }
 .pc-por img { width: 72px; height: 72px; display: block; }

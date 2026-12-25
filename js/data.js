@@ -26,6 +26,11 @@ const DATA = {
     { name: 'Pharaohs',   city: 'Memphis',       abbr: 'PHA', conf: 'EFC', c1: '#d9a520', c2: '#1f3a93' },
     { name: 'Knights',    city: 'Boston',        abbr: 'KNI', conf: 'EFC', c1: '#1f5e3a', c2: '#c4ccd4' },
     { name: 'Dragons',    city: 'New York',      abbr: 'DRG', conf: 'EFC', c1: '#d1462f', c2: '#1a1a1a' },
+    // Expansion teams. New teams always go at the end: a team's place in this list is its id in saved leagues.
+    { name: 'Scorpions',  city: 'El Paso',       abbr: 'SCO', conf: 'WFC', c1: '#d9c08f', c2: '#15120e' },
+    { name: 'Volcanoes',  city: 'Honolulu',      abbr: 'VOL', conf: 'WFC', c1: '#ff7414', c2: '#2c2b31' },
+    { name: 'Mammoths',   city: 'Buffalo',       abbr: 'MAM', conf: 'EFC', c1: '#5f3d24', c2: '#a6dcf2' },
+    { name: 'Sentinels',  city: 'Philadelphia',  abbr: 'SEN', conf: 'EFC', c1: '#b3bcc7', c2: '#c4161c' },
   ],
 
   // Roster template: how many players each team keeps at each position, and how many start.

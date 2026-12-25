@@ -12,10 +12,11 @@ python -m http.server 8765 --bind 127.0.0.1
 ```
 
 ## The league
-- **WFC:** Rebels, Admirals, Storm, Force, Warriors, Megalodons
-- **EFC:** Vipers, Spartans, Royals, Pharaohs, Knights, Dragons
-- 10, 12, 14 or 16-game seasons (chosen at the start or under Settings). In 12 to 16 games each team plays its conference rivals twice, home and away, at least five weeks apart, and the rest against the other conference. In 10 games it plays each rival once.
-- Playoffs: the top 3 teams in each conference get in. The #1 seed gets a bye, then come the conference championships and the **Overdrive Bowl**.
+- **WFC:** Rebels, Admirals, Storm, Force, Warriors, Megalodons, Scorpions, Volcanoes
+- **EFC:** Vipers, Spartans, Royals, Pharaohs, Knights, Dragons, Mammoths, Sentinels
+- 10, 12, 14 or 16-game seasons (chosen at the start or under Settings). Each team plays every conference rival once and the rest against the other conference. A 16-game season covers all 15 other teams plus one rematch.
+- Playoffs: the top 4 teams in each conference get in. #1 hosts #4 and #2 hosts #3, then come the conference championships and the **Overdrive Bowl**.
+- Leagues started before the expansion keep their 12 teams, with the old schedule and 3 playoff teams per conference.
 - After the Overdrive Bowl comes the **Pro Bowl**: a real game between the WFC and EFC All-Stars. You can play it (you coach your conference's team) or sim it. Every player on the winning side gets a **Pro Bowl ring**. Pro Bowl stats show in the box score but don't count toward season totals.
 - Awards: **MVP, OPOTY, DPOTY, ROTY, OROTY, DROTY**, Bowl MVP, Pro Bowl MVP, **All-Pro 1st and 2nd teams** (full starting lineups) and Pro Bowl selections. Each award has its own icon on player cards. Championship rings (gold) and Pro Bowl rings (silver) are shown separately.
 - Trades: swap players and draft picks (the next three drafts) with any team, on the TRADES page. Open except from the playoffs through the Pro Bowl, or while one of your games is unfinished. The other team's answer depends only on the values in the offer (`evalTrade` in `js/league.js`), shown as a bar; there is no luck in it.

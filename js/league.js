@@ -346,7 +346,7 @@ const League = (() => {
       }
     }
     // a few free agents to sign
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 40; i++) {
       const pos = U.pick(DATA.posOrder);
       const age = U.randInt(23, 31);
       const q = Math.round(U.clamp(U.gauss(55, 5), 42, 68));
@@ -385,19 +385,22 @@ const League = (() => {
     }
     return rounds;
   }
-  // 12, 14 or 16 games: every conference rival twice (once at home, once away), the rest against the other conference,
-  // never the same team twice. 10 games: every rival once and five teams from the other conference.
+  // Leagues with 8 teams in a conference: every rival once, then the other conference; in 16 games that is all 15 other
+  // teams plus one rematch with a rival. Older leagues with 6 play every rival twice (home and away) in 12 games or more.
   function genSchedule() {
-    const N = SEASON_LENGTHS.includes(L.settings.season) ? L.settings.season : 16, twice = N >= 12;
+    const N = SEASON_LENGTHS.includes(L.settings.season) ? L.settings.season : 16;
     const W = U.shuffle(L.teams.filter((t) => t.conf === 'WFC').map((t) => t.id));
     const E = U.shuffle(L.teams.filter((t) => t.conf === 'EFC').map((t) => t.id));
-    const rw = roundRobin(W), re = roundRobin(E), rounds = [];
-    for (let r = 0; r < 5; r++) {
-      rounds.push([...rw[r], ...re[r]]);
-      if (twice) rounds.push([...rw[r], ...re[r]].map(([a, b]) => [b, a]));
+    const n = W.length, twice = n < 8 && N >= 12;
+    const rw = roundRobin(W), re = roundRobin(E), inConf = rw.map((x, r) => [...x, ...re[r]]), back = (rd) => rd.map(([a, b]) => [b, a]), rounds = [];
+    for (const rd of inConf) { rounds.push(rd); if (twice) rounds.push(back(rd)); }
+    for (let w = 0; w < n && rounds.length < N; w++) rounds.push(W.map((a, i) => (w % 2 ? [a, E[(i + w) % n]] : [E[(i + w) % n], a])));
+    if (!twice) {
+      // the rematch swaps home and away, so those two weeks are even already and the others have to balance
+      const again = rounds.length < N ? rounds.shift() : null;
+      evenHomes(rounds, rounds.length / 2);
+      if (again) rounds.push(again, back(again));
     }
-    for (let w = 0; rounds.length < N; w++) rounds.push(W.map((a, i) => (w % 2 ? [a, E[(i + w) % 6]] : [E[(i + w) % 6], a])));
-    if (!twice) evenHomes(rounds, N / 2);
     return spread(rounds, 0, Math.random).map((wk, w) => wk.map(([h, a]) => ({ id: L.nextGid++, w, h, a, hs: 0, as: 0, done: false })));
   }
   // swap home and away until everyone has the same number of home games
@@ -606,15 +609,19 @@ const League = (() => {
     while (L.phase === 'regular') simRemainingCurrent();
   }
 
-  function seeds(conf) { return confStandings(conf).slice(0, 3).map((r) => r.id); }
+  // 4 teams from a conference of 8; the older 6-team conferences send 3 and the #1 seed has a bye
+  const poTeams = () => (L.teams.length >= 16 ? 4 : 3);
+  function seeds(conf) { return confStandings(conf).slice(0, poTeams()).map((r) => r.id); }
 
   function startPlayoffs() {
     L.phase = 'playoffs';
-    const sW = seeds('WFC'), sE = seeds('EFC');
+    const sW = seeds('WFC'), sE = seeds('EFC'), four = sW.length === 4;
     L.po = {
       seeds: { WFC: sW, EFC: sE }, round: 0,
-      names: ['Wild Card Round', 'Conference Championships', DATA.bowlName],
-      rounds: [[mkGame(sW[1], sW[2], 16, 'WFC Wild Card'), mkGame(sE[1], sE[2], 16, 'EFC Wild Card')]],
+      names: [four ? 'Conference Semifinals' : 'Wild Card Round', 'Conference Championships', DATA.bowlName],
+      rounds: [four
+        ? [[sW, 'WFC'], [sE, 'EFC']].flatMap(([s, c]) => [mkGame(s[0], s[3], 16, `${c} Semifinal`), mkGame(s[1], s[2], 16, `${c} Semifinal`)])
+        : [mkGame(sW[1], sW[2], 16, 'WFC Wild Card'), mkGame(sE[1], sE[2], 16, 'EFC Wild Card')]],
     };
     const inP = [...sW, ...sE].includes(L.user);
     selectProBowl();
@@ -630,8 +637,12 @@ const League = (() => {
     const rd = po.rounds[po.round];
     if (rd.some((g) => !g.done)) return;
     if (po.round === 0) {
-      const wW = winner(rd[0]), wE = winner(rd[1]);
-      po.rounds.push([mkGame(po.seeds.WFC[0], wW, 17, 'WFC Championship'), mkGame(po.seeds.EFC[0], wE, 17, 'EFC Championship')]);
+      // the better seed is at home
+      const title = (c) => {
+        const s = po.seeds[c], won = rd.map(winner), left = s.filter((t, i) => won.includes(t) || (i === 0 && s.length === 3));
+        return mkGame(left[0], left[1], 17, `${c} Championship`);
+      };
+      po.rounds.push([title('WFC'), title('EFC')]);
       po.round = 1;
     } else if (po.round === 1) {
       const cW = winner(rd[0]), cE = winner(rd[1]);
@@ -1054,7 +1065,7 @@ const League = (() => {
     const ids = [];
     const draftYear = L.year + 1;
     for (const pos in dist) {
-      for (let i = 0; i < dist[pos]; i++) {
+      for (let i = Math.round(dist[pos] * L.teams.length / 12); i > 0; i--) {
         let q = U.gauss(58, 7);
         if (U.chance(0.08)) q += U.rand(8, 16);
         q = Math.round(U.clamp(q, 40, 84));
@@ -1440,7 +1451,7 @@ const League = (() => {
 
   return {
     get state() { return L; },
-    get WEEKS() { return weeksNow(); }, SEASON_LENGTHS, setSeasonLength, seasonStarted, STAT_CATS, AW, PB_OF, isPB, passerRating, addLine, offScore, defScore,
+    get WEEKS() { return weeksNow(); }, poTeams, SEASON_LENGTHS, setSeasonLength, seasonStarted, STAT_CATS, AW, PB_OF, isPB, passerRating, addLine, offScore, defScore,
     newLeague, load, save, wipe, exportJSON, importJSON,
     selectProBowl, recordProBowl, simProBowl, proBowlSide,
     team, teamName, player, players, roster, depth, setStarter, moveDepth, swapDepth, resetDepth, returner, returnMen, setReturner, teamRating, stars, potGrade,
