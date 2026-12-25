@@ -520,7 +520,8 @@ const UI = (() => {
               ${ct ? `<button class="btn" data-act="tradeasset" data-tid="${clock}" data-k="k${d.year}-${Math.floor(d.pick / nTeams) + 1}-${d.orig[d.pick % nTeams]}">${userOn ? 'TRADE THIS PICK' : 'TRADE FOR THIS PICK'}</button>` : ''}
               <button class="btn alt" data-act="draftauto">AUTO-DRAFT REST</button>
             </div>
-            <p class="muted">Your picks: ${myPicks.length ? myPicks.map((x) => '#' + x).join(', ') : 'none left'} · Roster needs: ${needs}. The number on each card is the scouted overall; POT is the scouts' potential grade. Click a card for full college stats.</p>
+            <p class="muted">Your picks: ${myPicks.length ? myPicks.map((x) => '#' + x).join(', ') : 'none left'} · Short on players at: ${needs}. The number on each card is the scouted overall; POT is the scouts' potential grade. Click a card for full college stats.</p>
+            ${needsLine()}
             <div class="card-grid">${avail.slice(0, 60).map((p) => pcard(p, {
               cls: 'wide', line: `${esc(p.col.n)} · POT <b class="gold">${grade(p.spot)}</b><br><small>${collegeSummary(p)}</small>`,
               actions: userOn ? `<button class="btn sm go" data-act="draftpick" data-pid="${p.id}">DRAFT</button>` : '',
@@ -582,12 +583,13 @@ const UI = (() => {
     const L = LS();
     const t = T(tid);
     const isUser = tid === L.user;
-    const subs = [['lineup', 'DEPTH CHART'], ['list', 'FULL ROSTER'], ['hist', 'HISTORY'], ['franchise', 'FRANCHISE LEADERS']];
+    const subs = [['lineup', 'DEPTH CHART'], ['list', 'FULL ROSTER'], ['needs', 'TEAM NEEDS'], ['hist', 'HISTORY'], ['franchise', 'FRANCHISE LEADERS']];
     const r = League.teamRating(tid);
     const rec = League.standings()[tid];
     let body = '';
     if (st.teamSub === 'hist') body = teamHistory(tid);
     else if (st.teamSub === 'franchise') body = franchiseLeaders(tid);
+    else if (st.teamSub === 'needs') body = needsPage(tid);
     else if (st.teamSub === 'list') body = rosterTable(tid, isUser);
     else body = depthChart(tid, isUser);
     const titles = t.hist.filter((h) => h.res.includes('Champion')).map((h) => h.y);
@@ -603,6 +605,32 @@ const UI = (() => {
       <div class="panel ${isUser && st.teamSub !== 'franchise' ? 'own' : ''}">${body}</div>`;
   }
 
+  const nth = (n) => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+  // one line with your weakest positions; opens the full list
+  function needsLine() {
+    const need = League.teamNeeds(LS().user), rep = League.posReport(LS().user);
+    return `<button class="needs" data-act="needs"><span>YOUR TEAM NEEDS</span>${need.map((q) => { const x = rep.find((r) => r.pos === q); return `<em><b>${q}</b> <small>${nth(x.rank)} of ${LS().teams.length}</small></em>`; }).join('') || '<small>none, every position is above average</small>'}<i>SEE ALL ▶</i></button>`;
+  }
+  function needsPage(tid) {
+    const n = LS().teams.length, third = Math.ceil(n / 3), needs = League.teamNeeds(tid);
+    const rows = League.posReport(tid).map((x) => {
+      const P = DATA.positions[x.pos], low = x.men.length ? x.men.reduce((a, b) => (b.ovr < a.ovr ? b : a)) : null, d = -x.gap;
+      return `<tr><td><b>${x.pos}</b>${needs.includes(x.pos) ? ' <span class="tag red">NEED</span>' : ''}</td><td class="num"><b>${x.me.toFixed(0)}</b></td><td class="num">${x.avg.toFixed(0)}</td>
+        <td><div class="np-bar"><i class="${d < 0 ? 'lo' : 'hi'}" style="width:${Math.min(50, Math.abs(d) * 4)}%"></i></div></td><td class="num ${x.rank > n - third ? 'bad' : x.rank <= third ? 'good' : ''}">${nth(x.rank)}</td>
+        <td class="num ${x.have < P.start ? 'bad' : x.have < P.roster ? 'gold' : ''}">${x.have}/${P.roster}</td><td>${low ? `${mini(low)}${plink(low, true)} ${low.ovr}${low.inj ? ` <span class="tag hurt">OUT ${low.inj.w}W</span>` : ''}` : '—'}</td></tr>`;
+    }).join('');
+    return `<p class="muted">Weakest first. Each position's starters are compared with the other teams' starters.</p>
+      <div class="scroll-x"><table class="tbl"><tr><th>POS</th><th class="num">STARTERS</th><th class="num">LEAGUE</th><th>BELOW / ABOVE AVERAGE</th><th class="num">RANK</th><th class="num">PLAYERS</th><th>LOWEST STARTER</th></tr>${rows}</table></div>`;
+  }
+  // what a trade does to your ratings today
+  function impactHTML(give, get) {
+    const m = League.tradeImpact(LS().user, give, get);
+    const one = (n, a, b) => { const d = +(b.toFixed(1) - a.toFixed(1)).toFixed(1); return `<span><small>${n}</small> ${a.toFixed(1)} → <b class="${d > 0 ? 'good' : d < 0 ? 'bad' : ''}">${b.toFixed(1)}${d ? ` (${d > 0 ? '+' : ''}${d.toFixed(1)})` : ''}</b></span>`; };
+    if (!m.pos.length) return '<div class="tr-imp"><small>YOUR TEAM</small> <span>No change to your starters right now</span></div>';
+    return `<div class="tr-imp"><small>YOUR TEAM</small> ${one('OVERALL', m.was.ovr, m.now.ovr)}${one('OFF', m.was.off, m.now.off)}${one('DEF', m.was.def, m.now.def)}
+      <div>${m.pos.map((x) => one(x.pos, x.was, x.now)).join('')}</div></div>`;
+  }
+
   function depthChart(tid, isUser) {
     const d = League.depth(tid);
     const edit = isUser && st.depthEdit, cut = isUser && st.cutMode;
@@ -612,7 +640,7 @@ const UI = (() => {
         <button class="btn warn" data-act="cutmode">${cut ? 'DONE CUTTING' : 'CUT PLAYERS'}</button>
         <button class="btn sm alt" data-act="resetdepth">AUTO DEPTH CHART</button>
         <span class="muted">${League.roster(tid).length}/${DATA.rosterMax} players${edit ? (sel ? ` · Selected <b class="gold">${esc(sel.pos + ' ' + sel.ln)}</b> — click another ${sel.pos} to swap them.` : ' · Click a player, then another player at the same position to swap them.') : cut ? ' · Press CUT on a card to let him go.' : ' · Click any card for the full player card.'}</span></div>` : `<p class="muted">${League.roster(tid).length} players · Click any card for the full player card.</p>`;
-    return `${tools}${lineup(d, { edit, cut, ret: League.returner(tid, d), pickRet: isUser })}<h3 class="lu-h">RESERVES</h3>${reserves(d, { edit, cut })}`;
+    return `${tools}${isUser ? needsLine() : ''}${lineup(d, { edit, cut, ret: League.returner(tid, d), pickRet: isUser })}<h3 class="lu-h">RESERVES</h3>${reserves(d, { edit, cut })}`;
   }
 
   function rosterTable(tid, isUser) {
@@ -787,6 +815,7 @@ const UI = (() => {
       ${sortSel('faSort', st.faSort, [['ovr', 'OVERALL'], ['pot', 'POTENTIAL']])}
       <span class="muted">Your roster: ${n}/${DATA.rosterMax}. ${n >= DATA.rosterMax ? 'Cut someone to make room.' : 'Free agents can be signed at any time.'}</span>
       <button class="btn sm warn" data-act="gocut">CUT PLAYERS</button></div>
+      ${needsLine()}
       <div class="card-grid">${fa.slice(0, 80).map((p) => pcard(p, {
         line: `AGE ${p.age} · POT <b class="gold">${League.potGrade(p)}</b><br>${keyAttrs(p)}`,
         actions: `<button class="btn sm go" data-act="sign" data-pid="${p.id}" ${n >= DATA.rosterMax ? 'disabled' : ''}>SIGN</button>`,
@@ -814,7 +843,7 @@ const UI = (() => {
     };
     return `<div class="panel"><h2>TRADE OFFERS</h2>${list.map((o) => `<div class="offer" style="--c1:${T(o.t).c1}">
       <div class="of-h">${logo(o.t)}<b>${esc(T(o.t).name.toUpperCase())}</b><span class="muted">${o.why === 'pick' ? 'want to move up and take your pick' : `need help at ${o.why}`}</span></div>
-      <div class="tr-deal"><div><div class="tr-h">YOU GIVE</div>${o.give.map(item).join('')}</div><div><div class="tr-h">YOU GET</div>${o.get.map(item).join('')}</div></div>
+      <div class="tr-deal"><div><div class="tr-h">YOU GIVE</div>${o.give.map(item).join('')}</div><div><div class="tr-h">YOU GET</div>${o.get.map(item).join('')}</div></div>${impactHTML(o.give, o.get)}
       <div><button class="btn go" data-act="ofyes" data-id="${o.id}">ACCEPT</button> <button class="btn" data-act="ofedit" data-id="${o.id}">COUNTER</button> <button class="btn alt" data-act="ofno" data-id="${o.id}">NO THANKS</button></div></div>`).join('')}</div>`;
   }
   function trades() {
@@ -850,8 +879,9 @@ const UI = (() => {
     return `${offersPanel()}<div class="panel" id="trBuild"><h2>TRADES</h2>
         <div class="filters"><label>Trade with <select data-change="trTeam">${L.teams.filter((t) => t.id !== L.user).map((t) => `<option value="${t.id}" ${t.id === tr.tid ? 'selected' : ''}>${esc(t.city + ' ' + t.name)}</option>`).join('')}</select></label>
           ${logo(tr.tid)}<span class="muted">OVR ${League.teamRating(tr.tid).ovr}${needs.length ? ` · Looking for help at <b class="gold">${needs.join(', ')}</b>` : ''}</span></div>
+        ${needsLine()}
         ${closed ? `<p class="bad">${esc(closed)}</p>` : ''}
-        <div class="tr-deal">${box('give', 'YOU GIVE', L.user, tr.give)}${box('get', 'YOU GET', tr.tid, tr.get)}</div>${mood}
+        <div class="tr-deal">${box('give', 'YOU GIVE', L.user, tr.give)}${box('get', 'YOU GET', tr.tid, tr.get)}</div>${tr.give.length || tr.get.length ? impactHTML(tr.give, tr.get) : ''}${mood}
         ${tr.msg ? `<p class="center gold">${esc(tr.msg)}</p>` : problem && tr.give.length && tr.get.length && !closed ? `<p class="center bad">${esc(problem)}</p>` : ''}
         <div class="center"><button class="btn go big" data-act="trdo" ${problem || !e2 || !e2.ok ? 'disabled' : ''}>MAKE THE TRADE</button>
           <button class="btn" data-act="trask" ${closed || !tr.get.length || (e2 && e2.ok) ? 'disabled' : ''}>WHAT WOULD IT TAKE?</button>
@@ -1222,6 +1252,7 @@ const UI = (() => {
       }, 'CUT', 'warn');
     },
     gocut: () => { tab = 'roster'; st.teamSub = 'lineup'; st.cutMode = true; st.depthEdit = false; st.depthSel = null; render(); window.scrollTo(0, 0); },
+    needs: () => { tab = 'roster'; st.teamSub = 'needs'; st.depthSel = null; closeModal(); render(); window.scrollTo(0, 0); },
     cutmode: () => { st.cutMode = !st.cutMode; st.depthEdit = false; st.depthSel = null; render(); },
     sign: (el) => { const err = League.signFA(+el.dataset.pid, LS().user); if (err) Dialog.tell(err); render(); },
     trpick: (el) => { toggleAsset(el.dataset.side, el.dataset.k); render(); },

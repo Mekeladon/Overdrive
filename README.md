@@ -24,6 +24,7 @@ python -m http.server 8765 --bind 127.0.0.1
 - Onside kicks: offered when you kick off while behind in the second half; computer teams try them late. The ball must go 10 yards, and whoever gets to it first and holds on has it.
 - Aiming a pass behind the QB makes him tuck the ball and run.
 - Offseason: a 4-round draft of college prospects, free agency, player aging and development, retirements and the Hall of Fame. Prospects and free agents can be sorted by overall or potential.
+- Team needs: the roster page's **TEAM NEEDS** tab ranks each position against the league, weakest first. Your three biggest needs also show in the draft, free agency and trades. Trades and offers show how your overall, offense and defense would change.
 - Cutting players: press **CUT PLAYERS** on the roster page, or CUT PLAYER on any of your players' cards. If that leaves you short at a position, the best free agent there is signed in his place. You can't cut during an unfinished game.
 - Your own players are marked in blue wherever they are listed with players from other teams.
 

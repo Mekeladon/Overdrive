@@ -278,12 +278,31 @@ const League = (() => {
   }
   function setReturner(teamId, pid) { (L.ret = L.ret || {})[teamId] = pid; }
 
-  function teamRating(teamId) {
-    const d = depth(teamId);
+  function teamRating(teamId, d = depth(teamId)) {
     const top = (pos, n) => U.avg(d[pos].slice(0, n).map((p) => p.ovr));
     const off = top('QB', 1) * 0.35 + top('RB', 1) * 0.1 + top('WR', 3) * 0.2 + top('TE', 1) * 0.07 + top('OL', 5) * 0.28;
     const def = top('DL', 4) * 0.35 + top('LB', 3) * 0.3 + top('CB', 2) * 0.2 + top('S', 2) * 0.15;
-    return { off: Math.round(off), def: Math.round(def), ovr: Math.round(off * 0.5 + def * 0.42 + U.avg([top('K', 1), top('P', 1)]) * 0.08) };
+    const ovr = off * 0.5 + def * 0.42 + U.avg([top('K', 1), top('P', 1)]) * 0.08;
+    return { off: Math.round(off), def: Math.round(def), ovr: Math.round(ovr), raw: { off, def, ovr } };
+  }
+  const startAvg = (d, pos) => U.avg(d[pos].slice(0, DATA.positions[pos].start).map((p) => p.ovr));
+  // every position of a team against the league, weakest first
+  function posReport(tid) {
+    const ds = L.teams.map((t) => ({ t: t.id, d: depth(t.id) })), mine = ds.find((x) => x.t === tid).d;
+    return DATA.posOrder.map((pos) => {
+      const me = startAvg(mine, pos), all = ds.map((x) => startAvg(x.d, pos)), avg = U.avg(all);
+      return { pos, me, avg, gap: avg - me, rank: 1 + all.filter((v) => v > me).length, have: mine[pos].length, men: mine[pos].slice(0, DATA.positions[pos].start) };
+    }).sort((a, b) => b.gap - a.gap);
+  }
+  // How a team's ratings would change if it gave up and got these assets. New men slot into the depth chart where
+  // movePlayer() would put them. Draft picks don't change anything until they are used.
+  function tradeImpact(tid, lose, gain) {
+    const was = depth(tid), now = {}, men = (ks) => ks.filter((k) => k[0] === 'p').map((k) => L.players[k.slice(1)]);
+    const out = new Set(men(lose).map((p) => p.id));
+    for (const pos of DATA.posOrder) now[pos] = was[pos].filter((p) => !out.has(p.id));
+    for (const p of men(gain)) { const a = now[p.pos], i = a.findIndex((q) => q.ovr < p.ovr); a.splice(i < 0 ? a.length : i, 0, p); }
+    const pos = DATA.posOrder.map((q) => ({ pos: q, was: startAvg(was, q), now: startAvg(now, q) })).filter((x) => Math.abs(x.now - x.was) > 0.04);
+    return { was: teamRating(tid, was).raw, now: teamRating(tid, now).raw, pos };
   }
 
   function stars(ovr) {
@@ -1026,9 +1045,7 @@ const League = (() => {
 
   // the positions where a team's starters trail the rest of the league the most
   function teamNeeds(tid) {
-    const avg = (t, pos) => U.avg(depth(t)[pos].slice(0, DATA.positions[pos].start).map((p) => p.ovr));
-    return DATA.posOrder.filter((q) => q !== 'K' && q !== 'P').map((pos) => ({ pos, gap: U.avg(L.teams.map((t) => avg(t.id, pos))) - avg(tid, pos) }))
-      .filter((x) => x.gap > 0).sort((a, b) => b.gap - a.gap).slice(0, 3).map((x) => x.pos);
+    return posReport(tid).filter((x) => x.pos !== 'K' && x.pos !== 'P' && x.gap > 0).slice(0, 3).map((x) => x.pos);
   }
 
   // ---------------------------------------------------------------- draft
@@ -1429,7 +1446,7 @@ const League = (() => {
     team, teamName, player, players, roster, depth, setStarter, moveDepth, swapDepth, resetDepth, returner, returnMen, setReturner, teamRating, stars, potGrade,
     standings, confStandings, recordGame, setLive, liveGame, findGame, currentGames, userGame, simRemainingCurrent, simToEndOfRegular, advance,
     draftAvailable, onClock, draftPlayer, cpuDraftUntilUser, autoDraftAll, cpuPickFor,
-    teamPicks, pickSpot, assetName, owns, tradeClosed, tradeProblem, evalTrade, askFor, makeTrade, cpuTrade, teamNeeds, offers, findOffers, acceptOffer, declineOffer, startDraft, playerValue, pickOwner,
+    teamPicks, pickSpot, assetName, owns, tradeClosed, tradeProblem, evalTrade, askFor, makeTrade, cpuTrade, teamNeeds, posReport, tradeImpact, offers, findOffers, acceptOffer, declineOffer, startDraft, playerValue, pickOwner,
     freeAgents, signFA, cutCheck, releasePlayer, startNewSeason, careerLine, legacyScore, leaders, lineFor, news,
     winner, loser,
   };

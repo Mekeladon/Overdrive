@@ -455,6 +455,21 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 19px; }
 .tr-chip { font: inherit; font-size: 17px; color: var(--text); background: #0b0e18; border: 0; padding: 5px 8px; margin: 0 6px 6px 0; cursor: pointer; box-shadow: 0 0 0 2px var(--line); text-align: left; }
 .tr-chip b { color: var(--gold); }
 .tr-chip i { color: var(--red); font-style: normal; margin-left: 4px; }
+.tr-imp { background: #0b0e18; box-shadow: 0 0 0 2px var(--line); padding: 8px 12px; margin: 10px 0; text-align: center; }
+.tr-imp span { display: inline-block; margin: 0 8px; }
+.tr-imp small { color: var(--dim); }
+.tr-imp > div { font-size: 16px; margin-top: 3px; }
+.needs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; width: 100%; font: inherit; color: var(--text); text-align: left; background: #0b0e18; border: 0; box-shadow: 0 0 0 2px var(--line), inset 4px 0 0 var(--red); padding: 8px 12px; margin: 4px 0 12px; cursor: pointer; }
+.needs span, .needs i { font: 8px var(--pix); color: var(--dim); }
+.needs i { margin-left: auto; color: var(--gold); }
+.needs em { font-style: normal; white-space: nowrap; }
+.needs b { color: var(--gold); }
+.needs small { color: var(--dim); }
+.np-bar { position: relative; width: 150px; height: 12px; background: #0b0e18; }
+.np-bar::after { content: ''; position: absolute; left: 50%; top: -2px; width: 2px; height: 16px; background: #fff; }
+.np-bar i { position: absolute; top: 0; height: 100%; }
+.np-bar .lo { right: 50%; background: var(--red); }
+.np-bar .hi { left: 50%; background: var(--green); }
 .tr-meter { max-width: 460px; margin: 14px auto 4px; text-align: center; }
 .tr-word { font-family: var(--pix); font-size: 10px; color: var(--gold); margin-bottom: 8px; }
 .tr-word.good { color: var(--green); }
