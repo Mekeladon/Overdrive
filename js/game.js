@@ -56,11 +56,11 @@ const Game = (() => {
   // ---------------------------------------------------------------- playbook
   // Route points are [downfield, lateral]; lateral > 0 = toward the middle of the field (for RBs: see play.rb)
   const ROUTES = {
-    go: { pts: [[32, 0]] }, slant: { pts: [[3, 0], [16, 9]] }, out: { pts: [[9, 0], [9.5, -12]] }, in: { pts: [[10, 0], [10.5, 14]] },
-    curl: { pts: [[11, 0], [9, 1]], stop: true }, post: { pts: [[11, 0], [30, 11]] }, corner: { pts: [[11, 0], [26, -10]] },
+    go: { pts: [[32, 0]] }, slant: { pts: [[3, 0], [16, 9]] }, out: { pts: [[9, 0], [9.5, -12]] }, in: { pts: [[8, 0], [8, 26]] },
+    curl: { pts: [[11, 0], [9, 1]], stop: true }, post: { pts: [[9, 0], [27, 18]] }, corner: { pts: [[10, 0], [24, -12]] },
     hitch: { pts: [[6, 0], [5, 0]], stop: true }, drag: { pts: [[2, 0], [5, 22]] }, seam: { pts: [[28, 1]] },
     flat: { pts: [[1, -6], [5, -13]] }, wheel: { pts: [[1, -7], [5, -11], [30, -11]] }, check: { pts: [[2, -6], [6, -10]], delay: 1.1 },
-    dig: { pts: [[13, 0], [13.5, 15]] }, comeback: { pts: [[15, 0], [12, -3]], stop: true }, fade: { pts: [[30, -4]] },
+    dig: { pts: [[11, 0], [11, 28]] }, comeback: { pts: [[15, 0], [12, -3]], stop: true }, fade: { pts: [[30, -4]] },
     stick: { pts: [[5, 0], [5, 2]], stop: true }, sluggo: { pts: [[4, 0], [7, 3.5], [30, 3.5]] }, cross: { pts: [[8, 0], [17, 26]] },
     angle: { pts: [[2, -4], [5, 3], [7, 6]] },
   };
@@ -1231,7 +1231,7 @@ const Game = (() => {
   // ---------------------------------------------------------------- per-frame update
   // Players have momentum: how fast they can speed up, stop and change direction comes from agility (and wears
   // down with fatigue), so cuts take real time and nobody turns on a dime.
-  function accOf(e, accel) { return Math.min(accel, (e.acc || accel) * (0.8 + 0.2 * (e.en == null ? 1 : e.en))) * (e.juke > 0 ? 2.2 : e.shift && S.phase === 'presnap' ? 1.8 : 1); }
+  function accOf(e, accel) { return Math.min(accel, (e.acc || accel) * (0.8 + 0.2 * (e.en == null ? 1 : e.en))) * (e.juke > 0 ? 2.2 : e.cut && S.phase === 'live' && S.ball.state === 'held' && e !== S.carrier ? CUT : e.shift && S.phase === 'presnap' ? 1.8 : 1); }
   // brake = ease into a fixed spot; chasing a moving target never brakes
   function moveToward(e, tx, ty, speed, dt, accel = 30, brake = false) {
     const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy);
@@ -1488,7 +1488,7 @@ const Game = (() => {
           const blk = b.p ? b.p.a.blk : 40, str = d.p ? d.p.a.str : 60;
           const ratio = U.clamp((blk + 30) / (str + 30), 0.6, 1.5);
           let dur;
-          if (b.role === 'OL') dur = (S.play.type === 'pass' && !S.carrier ? U.rand(1.3, 3.1) : S.caught ? U.rand(0.35, 0.9) : U.rand(1.4, 2.8)) * ratio;
+          if (b.role === 'OL') dur = (S.play.type === 'pass' && !S.carrier ? (S.userOff ? U.rand(1.9, 4.2) : U.rand(1.55, 3.5)) : S.caught ? U.rand(0.35, 0.9) : U.rand(1.4, 2.8)) * ratio;
           else dur = (S.caught ? U.rand(0.25, 0.6) : U.rand(0.7, 1.5)) * ratio;
           dur = S.userOff ? dur / S.diff : dur * S.diff;
           if (d === S.ctrl && !S.userOff) dur *= 0.6;
@@ -1810,7 +1810,9 @@ const Game = (() => {
     else moveToward(e, c.x + 3, e.y, e.sp * 0.6 * mult, dt);
   }
 
+  const CUT = 1.7; // planting a foot turns him this much faster than running does
   function receiverAI(e, dt) {
+    if (S.ball.state !== 'held') e.cut = false;
     const b = S.ball;
     if (b.state === 'air' && b.target === e && !b.away) {
       // He judges where it will come down, better hands meaning a better read, so some balls arrive off his body.
@@ -1835,23 +1837,32 @@ const Game = (() => {
       moveToward(e, d ? d.x - 0.8 : e.x, d ? d.y : e.y, e.sp * 0.5, dt);
       return;
     }
-    if (e.ri < e.wps.length) {
-      const wp = e.wps[e.ri];
-      moveToward(e, wp.x, wp.y, e.sp, dt, 34);
-      if (Math.hypot(wp.x - e.x, wp.y - e.y) < 0.6) e.ri++;
-    } else if (e.stopEnd) {
-      moveToward(e, e.x - 0.2, e.y, 1, dt, 20, true);
-    } else {
-      const n = e.wps.length;
-      const a = n > 1 ? e.wps[n - 2] : { x: e.wps[0].x - 5, y: e.wps[0].y };
-      const bpt = e.wps[n - 1];
-      const dx = bpt.x - a.x, dy = bpt.y - a.y, l = Math.hypot(dx, dy) || 1;
-      let tx = e.x + (dx / l) * 4, ty = e.y + (dy / l) * 4;
-      if (tx > 109) tx = 109;
-      ty = U.clamp(ty, 1, FW - 1);
-      moveToward(e, tx, ty, e.sp, dt, 34);
-    }
+    runRoute(e, dt);
   }
+  // He runs the route that is drawn. Before each corner he plants and cuts, early enough to come out of the turn on the
+  // next line at speed (how early depends on how fast he is going and how sharp the corner is), and then stays on it.
+  function runRoute(e, dt) {
+    if (!e.from) e.from = { x: e.x, y: e.y };
+    const n = e.wps.length, last = e.ri >= n - 1, i = Math.min(e.ri, n - 1), b = e.wps[i], a = i ? e.wps[i - 1] : e.from;
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1, ux = (b.x - a.x) / len, uy = (b.y - a.y) / len;
+    if (last && e.stopEnd) { e.cut = Math.hypot(e.vx, e.vy) > 2 && e.vx * ux + e.vy * uy < 0; moveToward(e, b.x, b.y, e.sp, dt, 40, true); return; } // settle on the spot and face the ball
+    const along = (e.x - a.x) * ux + (e.y - a.y) * uy, v = Math.hypot(e.vx, e.vy);
+    if (!last) {
+      const c = e.wps[i + 1], l2 = Math.hypot(c.x - b.x, c.y - b.y) || 1, wx = (c.x - b.x) / l2, wy = (c.y - b.y) / l2;
+      const turn = Math.min(len * 0.8, (v * v * Math.hypot(wx - ux, wy - uy)) / (2 * accOf(e, 60) * (e.cut ? 1 : CUT)));
+      if (len - along <= Math.max(turn, 0.15)) { e.ri++; e.cut = true; return runRoute(e, dt); }
+    }
+    if (e.cut) {
+      if (e.vx * ux + e.vy * uy > 0.96 * v && v > 2) e.cut = false;
+      else { steer(e, ux * e.sp, uy * e.sp, dt, 60); keepIn(e); return; }
+    }
+    // along the line, a few yards ahead of him; past its end he keeps going the same way
+    const k = Math.max(along, 0) + 4;
+    let tx = a.x + ux * k, ty = a.y + uy * k;
+    if (tx > 109) tx = 109;
+    moveToward(e, tx, U.clamp(ty, 1, FW - 1), e.sp, dt, 34);
+  }
+  const keepIn = (e) => { e.y = U.clamp(e.y, 0.8, FW - 0.8); e.x = Math.min(e.x, 109.3); };
 
   function defenseAI(e, dt) {
     const b = S.ball;
