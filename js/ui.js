@@ -179,13 +179,15 @@ const UI = (() => {
     Game.stop();
     document.getElementById('gameWrap').classList.add('hidden');
     $app().classList.remove('hidden');
+    const last = Slots.last();
     $app().innerHTML = `
       <div class="title-screen">
         <canvas id="titleCanvas" class="title-field px" width="240" height="96"></canvas>
         <div class="logo-big">OVERDRIVE<br><span>FOOTBALL</span></div>
         <div class="tagline">THE ${DATA.leagueName.toUpperCase()}</div>
         <div class="title-btns">
-          ${League.hasSave() ? '<button class="btn go big" data-act="continue">CONTINUE FRANCHISE</button>' : ''}
+          ${last ? `<button class="btn go big" data-act="continue">CONTINUE<small>${esc(Slots.label(Slots.info(last)).toUpperCase())}</small></button>
+          <button class="btn big" data-act="saves">ALL SAVES (${Slots.ids.filter(Slots.has).length}/${Slots.N})</button>` : ''}
           <button class="btn big" data-act="newgame">NEW FRANCHISE</button>
           <button class="btn alt" data-act="importsave">IMPORT SAVE FILE</button>
         </div>
@@ -228,6 +230,37 @@ const UI = (() => {
       x.drawImage(s2.left, 140 + (i % 3) * 10 + Math.floor(i / 3) * 24, 20 + i * 11);
     }
     x.fillStyle = '#8b5a2b'; x.fillRect(118, 30, 4, 2); x.fillStyle = '#121212'; x.fillRect(118, 32, 4, 1);
+  }
+
+  // ================================================================ list of saves
+  function savesScreen() {
+    const when = (t) => (t > 1 ? new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '');
+    const phase = (i) => (i.ph === 'regular' ? `WEEK ${i.wk + 1}` : i.ph === 'probowl' ? 'PRO BOWL' : i.ph.toUpperCase());
+    const row = (n) => {
+      if (!Slots.has(n)) return `<div class="save-row empty"><b>SAVE ${n}</b><span class="muted">Empty</span></div>`;
+      const i = Slots.info(n), t = i && DATA.teams[i.u];
+      return `<div class="save-row" style="--c1:${t ? t.c1 : '#444'}">
+        ${t ? `<img class="px" src="${Sprites.teamLogoCanvas(t).toDataURL()}" alt="">` : ''}
+        <div class="sv-t"><b>SAVE ${n}${t ? ' · ' + esc(t.name.toUpperCase()) : ''}</b>
+          ${i ? `<span>${i.y} ${phase(i)}${i.live ? ' · <span class="gold">GAME IN PROGRESS</span>' : ''}</span><small>${esc(i.coach)} · ${i.w}-${i.l}${i.t ? '-' + i.t : ''}${i.rings ? ` · ${i.rings} title${i.rings > 1 ? 's' : ''}` : ''}${when(i.at) ? ' · saved ' + when(i.at) : ''}</small>` : ''}</div>
+        <div class="sv-b"><button class="btn go" data-act="svplay" data-n="${n}">PLAY</button>
+          <button class="btn sm alt" data-act="svcopy" data-n="${n}">COPY</button>
+          <button class="btn sm alt" data-act="svexport" data-n="${n}">EXPORT</button>
+          <button class="btn sm warn" data-act="svdelete" data-n="${n}">DELETE</button></div></div>`;
+    };
+    $app().innerHTML = `<div class="content saves-screen"><div class="panel"><h2>SAVES</h2>
+        <p class="muted">Each franchise has its own save. A new or imported franchise always goes into an empty one. COPY makes a backup you can go back to.</p>
+        ${Slots.ids.map(row).join('')}
+        <p class="muted sync-note">${esc(Cloud.note)}</p></div>
+      <div class="center"><button class="btn alt big" data-act="title">◀ BACK</button> <button class="btn big" data-act="newgame">NEW FRANCHISE</button> <button class="btn alt big" data-act="importsave">IMPORT SAVE FILE</button></div></div>`;
+  }
+  const noRoom = () => { savesScreen(); Dialog.tell(`All ${Slots.N} saves are in use. Delete one you no longer need first (export it if you want a backup).`); };
+  async function openSave(n) {
+    if (!n) return title();
+    try { await Slots.open(n); } catch (e) { console.error(e); return Dialog.tell('That save could not be opened.'); }
+    if (!League.load()) return Dialog.tell('That save could not be opened.');
+    Object.assign(st.tr, { give: [], get: [], msg: '' }); st.teamView = null; st.schedWeek = null; st.depthSel = null;
+    tab = 'home'; render(); window.scrollTo(0, 0);
   }
 
   function newGameScreen() {
@@ -851,11 +884,12 @@ const UI = (() => {
         <br><small>You can still sim any single drive with the SIM DRIVE button.</small></p>
     </div>
     <div class="panel"><h2>SAVE DATA</h2>
+      <p>You are playing <b class="gold">save ${Slots.cur}</b> of ${Slots.N}. <button class="btn sm" data-act="saves">ALL SAVES</button></p>
       <p class="sync-note">${esc(Cloud.note)}</p>
       <p>Your league saves by itself, including a game you leave halfway. Export a backup file to keep a copy.</p>
       <button class="btn" data-act="exportsave">EXPORT SAVE FILE</button>
       <button class="btn alt" data-act="importsave">IMPORT SAVE FILE</button>
-      <button class="btn warn" data-act="deletesave">DELETE LEAGUE</button>
+      <button class="btn warn" data-act="deletesave">DELETE THIS SAVE</button>
     </div>`;
   }
 
@@ -1087,7 +1121,9 @@ const UI = (() => {
       if (!f) return;
       const rd = new FileReader();
       rd.onload = () => {
-        try { League.importJSON(rd.result); tab = 'home'; render(); }
+        const n = Slots.empty();
+        if (!n) return noRoom();
+        try { League.importJSON(rd.result, n); st.teamView = null; tab = 'home'; render(); Dialog.tell(`Imported into save ${n}. Your other saves were not changed.`); }
         catch (e) { Dialog.tell('Could not import: ' + e.message); }
       };
       rd.readAsText(f);
@@ -1097,16 +1133,35 @@ const UI = (() => {
 
   const ACTIONS = {
     title: () => { closeModal(); title(); },
-    continue: () => { if (League.load()) { tab = 'home'; render(); } },
-    newgame: () => { pickTeam = U.randInt(0, 11); newLen = 16; newGameScreen(); },
+    continue: () => openSave(Slots.last()),
+    saves: () => { closeModal(); Game.stop(); savesScreen(); },
+    svplay: (el) => openSave(+el.dataset.n),
+    svcopy: async (el) => {
+      const a = +el.dataset.n, b = Slots.empty();
+      if (!b) return noRoom();
+      const ok = await Slots.copy(a, b);
+      if (ok) Cloud.changed(b);
+      savesScreen();
+      Dialog.tell(ok ? `Save ${a} was copied to save ${b}.` : 'There is not enough browser storage for another copy. Export the save to a file instead.');
+    },
+    svexport: async (el) => { const n = +el.dataset.n, i = Slots.info(n); download(`overdrive-football-save${n}${i ? '-' + i.y : ''}.json`, await Slots.raw(n)); },
+    svdelete: (el) => {
+      const n = +el.dataset.n;
+      Dialog.ask(`Delete save ${n} (${Slots.label(Slots.info(n))}) forever, on every device? This cannot be undone.`, () => { League.wipe(n); savesScreen(); }, 'DELETE', 'warn');
+    },
+    newgame: () => { if (!Slots.empty()) return noRoom(); pickTeam = U.randInt(0, 11); newLen = 16; newGameScreen(); },
     pickteam: (el) => { pickTeam = +el.dataset.i; const name = document.getElementById('coachName').value; newLen = +document.getElementById('seasonLen').value; newGameScreen(); document.getElementById('coachName').value = name; },
     startleague: () => {
       const name = (document.getElementById('coachName').value || 'Coach').trim(), len = +document.getElementById('seasonLen').value;
-      const go = () => {
-        $app().innerHTML = '<div class="content center"><h2>BUILDING THE LEAGUE…</h2></div>';
-        setTimeout(() => { League.newLeague(pickTeam, name, len); tab = 'home'; render(); }, 30);
-      };
-      if (League.hasSave()) Dialog.ask('Starting a new franchise will replace your current saved league. Continue?', go, 'START NEW', 'warn'); else go();
+      const n = Slots.empty();
+      if (!n) return noRoom();
+      $app().innerHTML = '<div class="content center"><h2>BUILDING THE LEAGUE…</h2></div>';
+      setTimeout(() => {
+        Slots.use(n); // always an empty slot: no other franchise is touched
+        League.newLeague(pickTeam, name, len); Slots.tidy();
+        Object.assign(st.tr, { give: [], get: [], msg: '' }); st.teamView = null; st.schedWeek = null;
+        tab = 'home'; render();
+      }, 30);
     },
     play: () => playGame(),
     simgame: () => { const g = League.userGame(); if (League.liveGame(g)) return; League.simRemainingCurrent(); render(); if (g) openBox(g.id); },
@@ -1193,7 +1248,7 @@ const UI = (() => {
     full: () => Full.toggle(),
     exportsave: () => download(`overdrive-football-${LS().year}.json`, League.exportJSON()),
     importsave: () => importSave(),
-    deletesave: () => { Dialog.ask('Delete this league forever, on every device? This cannot be undone (export a backup first if unsure).', () => { League.wipe(); title(); }, 'DELETE', 'warn'); },
+    deletesave: () => { Dialog.ask('Delete this save forever, on every device? This cannot be undone (export a backup first if unsure).', () => { League.wipe(); title(); }, 'DELETE', 'warn'); },
   };
 
   function onChange(key, val, el) {
@@ -1243,13 +1298,15 @@ const UI = (() => {
   function init() {
     document.addEventListener('click', onClick);
     // when the cloud check finishes, redraw the title screen or a page that is now out of date
-    let shown = Store.get('ofl_save_v1');
+    const all = () => Slots.ids.map((n) => Store.get(Slots.key('info', n))).join();
+    let shown = all();
     Cloud.onStatus((s) => {
       if (s !== 'ok' || Game.active) return;
-      const now = Store.get('ofl_save_v1');
-      const changed = !League.state || JSON.stringify(League.state) !== now;
-      if (document.querySelector('.title-screen')) { if (now !== shown || changed) title(); shown = now; } 
-      else if (League.state && changed && !document.getElementById('coachName')) { closeModal(); if (League.load()) render(); else title(); }
+      const now = all(), moved = now !== shown;
+      shown = now;
+      if (document.querySelector('.title-screen')) { if (moved) title(); }
+      else if (document.querySelector('.saves-screen')) { if (moved) savesScreen(); }
+      else if (League.state && !document.getElementById('coachName') && JSON.stringify(League.state) !== Store.get(Slots.key('save', Slots.cur))) { closeModal(); Slots.open(Slots.cur).then(() => { if (League.load()) render(); else title(); }); }
     });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !Game.active) closeModal(); });
   }

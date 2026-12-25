@@ -57,7 +57,8 @@ Players also have a **Stamina** rating. Sprinting drains energy, and tired playe
 - A pass is a real ball in flight. Only a player it actually reaches can catch it, tip it or intercept it. A ball that hits a defender can be picked off, and a tipped or dropped ball stays live until it hits the ground.
 - Players have momentum. How quickly they speed up, stop and cut depends on agility and stamina. Tacklers take angles to cut the runner off. Bodies bump instead of passing through each other.
 - On offense you only choose RUN or PASS. The coordinator calls the play (15+ pass concepts, 8 runs) and its routes show before the snap.
-- Field goals and extra points put full 11-man units on the field. The ball is snapped to the holder, the line holds off the rush, and a rusher who gets a hand on the ball blocks the kick. Waiting too long to kick gives the rush time.
+- Plays come from eight formations: Spread, Trips, Bunch, Empty, Pistol, Singleback, I-Form and Heavy. The run and the pass each have their own, so when you switch, the offense shifts into the other one and the defense moves with it.
+- Field goals and extra points put full 11-man units on the field. The ball is snapped to the holder, the line holds off the rush, and a rusher who gets a hand on the ball blocks the kick. Waiting too long to kick gives the rush time. The kick is good only if the ball flies over the crossbar between the uprights; it can also hit them.
 - The screen stays clear like a TV broadcast. There are no pop-up captions; the score bug at the top shows the down and distance. Jersey numbers and stars show before the snap (Settings can show them during plays too). Hover over a player for his card.
 - Kickoffs and punts are played live. When you're receiving, you control the return man once he has the ball (steer with ↑/↓, juke with SPACE). He fair-catches a punt if the coverage is on top of him and takes a knee on a deep kickoff.
 - The camera follows the ball across and up and down a deeper field. A pass shows only the ball and its shadow, so you read its flight the way you would on TV. When you pull back to throw, the camera slides downfield the farther you pull.
@@ -73,7 +74,7 @@ Players also have a **Stamina** rating. Sprinting drains energy, and tired playe
 - `js/sprites.js`: the pixel art (font, player sprites, portraits, icons)
 - `js/ui.js`: menus, lineups, player cards, leaderboards, awards, Pro Bowl
 
-Saves are stored in the browser's localStorage. Use **Settings → Export Save File** to back yours up.
+There are five save slots (**ALL SAVES** on the title screen). A new or imported franchise always goes into an empty slot, so it never replaces another one. **COPY** makes a backup inside the game and **EXPORT** saves one to a file. Saves are stored in the browser's localStorage.
 
 ## Phone and web version
 
@@ -81,9 +82,9 @@ Play it at https://mekeladon.github.io/Overdrive/ (GitHub Pages, served from the
 
 The same files also run as a claude.ai artifact.
 
-- `js/platform.js` handles saving. In the artifact the league is stored in your own private cloud area, so phone and computer share one save. Opened as a plain page, it saves in the browser only.
+- `js/platform.js` handles saving. In the artifact the league is stored in your own private cloud area, so phone and computer share the same saves (all five slots). Opened as a plain page, it saves in the browser only.
 - On a touch screen the field reshapes to fit the phone: upright (buttons under the field) or sideways (full screen). Drag anywhere to steer, pull back to throw, and use the on-screen JUKE / SWITCH / LOB / SCRAMBLE buttons.
-- A game in progress is saved after every play (`L.live` in the save, plus the small key `ofl_live_v1` between drives). Leaving it, or closing the app, brings you back to the same spot; it cannot be started over or simulated from scratch. A play that was still running is run again, except that a finished kick or an interception stands.
+- A game in progress is saved after every play (`L.live` in the save, plus the small key `ofl_live_v1` between drives; slots 2-5 add `_2` to `_5` to the key names). Leaving it, or closing the app, brings you back to the same spot; it cannot be started over or simulated from scratch. A play that was still running is run again, except that a finished kick or an interception stands.
 
 ## Ends, full screen and catches
 

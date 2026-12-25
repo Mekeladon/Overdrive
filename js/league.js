@@ -2,7 +2,6 @@
 'use strict';
 
 const League = (() => {
-  const SAVE_KEY = 'ofl_save_v1';
   const SEASON_LENGTHS = [10, 12, 14, 16];
   const weeksNow = () => (L && L.schedule.length) || 16; // the season being played keeps the length it started with
   let L = null;
@@ -1335,15 +1334,16 @@ const League = (() => {
   // ---------------------------------------------------------------- the game being played right now
   // It lives in the league save (L.live). Writing the whole league after every play would be slow, so in between
   // the latest state also goes to a small key of its own, and load() uses whichever is further along.
-  const LIVE_KEY = 'ofl_live_v1';
-  function setLive(o, full) { L.live = o; if (full) save(); Store.set(LIVE_KEY, JSON.stringify(o)); }
-  function endLive(g) { if (L.live && L.live.gid === g.id) { L.live = null; Store.del(LIVE_KEY); } }
+  const liveKey = () => Slots.key('live', Slots.cur), saveKey = () => Slots.key('save', Slots.cur);
+  function setLive(o, full) { L.live = o; if (full) save(); Store.set(liveKey(), JSON.stringify(o)); }
+  function endLive(g) { if (L.live && L.live.gid === g.id) { L.live = null; Store.del(liveKey()); } }
   function liveGame(g) { return g && !g.done && L.live && L.live.gid === g.id && L.live.y === L.year ? L.live : null; }
 
   // ---------------------------------------------------------------- persistence
   function save() {
     if (!L) return;
-    const ok = Store.set(SAVE_KEY, JSON.stringify(L));
+    const ok = Store.set(saveKey(), JSON.stringify(L));
+    Slots.note(Slots.cur, L);
     Cloud.changed();
     if (!ok && Cloud.status === 'none' && !save.warned) { save.warned = true; Dialog.tell('Could not save the league (browser storage is full or blocked). Use Settings → Export Save to back it up.'); }
     return ok;
@@ -1374,28 +1374,30 @@ const League = (() => {
   }
   function load() {
     try {
-      const raw = Store.get(SAVE_KEY);
-      if (!raw) return null;
+      const raw = Store.get(saveKey());
+      if (!raw) { L = null; return null; } // Slots.open() has made it plain text
       L = migrate(JSON.parse(raw));
       let q = null;
-      try { q = JSON.parse(Store.get(LIVE_KEY)); } catch (e) { /* unreadable: the league save has the game */ }
+      try { q = JSON.parse(Store.get(liveKey())); } catch (e) { /* unreadable: the league save has the game */ }
       if (q && L.live && q.id === L.live.id && q.n > L.live.n) { L.live = q; save(); }
       return L;
-    } catch (e) { console.error(e); return null; }
+    } catch (e) { console.error(e); L = null; return null; }
   }
-  function hasSave() { return !!Store.get(SAVE_KEY); }
-  function wipe() { Store.del(SAVE_KEY); Store.del(LIVE_KEY); L = null; Cloud.changed(); }
+  // delete the league in slot n
+  function wipe(n = Slots.cur) { Slots.drop(n); if (n === Slots.cur) L = null; Cloud.changed(n); }
   function exportJSON() { return JSON.stringify(L); }
-  function importJSON(txt) {
+  function importJSON(txt, slot) {
     const obj = JSON.parse(txt);
     if (!obj || !obj.teams || !obj.players) throw new Error('Not an Overdrive Football save file.');
-    L = migrate(obj); save(); return L;
+    const next = migrate(obj); // a file that can't be read must not disturb anything
+    if (slot) { Slots.use(slot); Store.del(liveKey()); }
+    L = next; save(); Slots.tidy(); return L;
   }
 
   return {
     get state() { return L; },
     get WEEKS() { return weeksNow(); }, SEASON_LENGTHS, setSeasonLength, seasonStarted, STAT_CATS, AW, PB_OF, isPB, passerRating, addLine, offScore, defScore,
-    newLeague, load, save, hasSave, wipe, exportJSON, importJSON,
+    newLeague, load, save, wipe, exportJSON, importJSON,
     selectProBowl, recordProBowl, simProBowl, proBowlSide,
     team, teamName, player, players, roster, depth, setStarter, moveDepth, swapDepth, resetDepth, returner, returnMen, setReturner, teamRating, stars, potGrade,
     standings, confStandings, recordGame, setLive, liveGame, findGame, currentGames, userGame, simRemainingCurrent, simToEndOfRegular, advance,
