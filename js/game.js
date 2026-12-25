@@ -1323,8 +1323,8 @@ const Game = (() => {
         let dx = (b.x - a.x) / (BODY.rx * k), dy = (b.y - a.y) / (BODY.ry * k);
         let d = Math.hypot(dx, dy);
         if (d >= 1) continue;
-        if (d < 1e-4) { dx = 0; dy = a.y < C ? 1 : -1; d = 1e-4; }
         const over = 1 - d;
+        if (d < 1e-4) { dx = 0; dy = a.y < C ? 1 : -1; d = 1; } // on the very same spot: part sideways, one body's width
         let px = (dx / d) * over * BODY.rx * k, py = (dy / d) * over * BODY.ry * k;
         const wa = a.p ? a.p.wt : 220, wb = b.p ? b.p.wt : 220;
         const sa = wb / (wa + wb), sb = wa / (wa + wb);
@@ -1894,7 +1894,52 @@ const Game = (() => {
       moveToward(e, d ? d.x - 0.8 : e.x, d ? d.y : e.y, e.sp * 0.5, dt);
       return;
     }
+    if (routeOver(e)) return scrambleDrill(e, dt);
     runRoute(e, dt);
+  }
+  // Scramble drill: once a receiver has had his route finished for a second and the quarterback still has the ball, or
+  // the quarterback leaves the pocket, he stops standing around and works to get open.
+  const DRILL = 1;
+  function routeOver(e) {
+    const q = S.qb;
+    if (S.play.type !== 'pass' || S.thrown || S.carrier || !q || S.ball.state !== 'held') return false;
+    if (e.drill) return true;
+    const n = e.wps.length, end = e.wps[n - 1], prev = n > 1 ? e.wps[n - 2] : e.from || e;
+    const l = Math.hypot(end.x - prev.x, end.y - prev.y) || 1;
+    const past = ((e.x - end.x) * (end.x - prev.x) + (e.y - end.y) * (end.y - prev.y)) / l; // how far beyond the end of the drawn route
+    if (e.ri >= n - 1 && past > -0.8 && e.doneT === undefined) e.doneT = S.t;
+    const wall = e.x > 108 || ((e.y < 2 || e.y > FW - 2) && e.ri >= n - 1); // no field left to run his route in
+    const out = Math.abs(q.y - C) > 7 && S.t > 1.5 && e.doneT !== undefined;
+    return (e.drill = out || (e.doneT !== undefined && S.t - e.doneT > (wall ? 0.3 : DRILL)));
+  }
+  // He looks for grass: away from defenders and teammates, on the side the quarterback is on, at a depth that suits
+  // where he is. Deep men come back to the ball, short men turn upfield or slide along with the quarterback.
+  function scrambleDrill(e, dt) {
+    const q = S.qb;
+    if (!e.spot || S.t > e.spotT) {
+      const far = e.x - S.los, depth = far > 18 ? Math.max(12, far - 9) : far < 6 ? far + 6 : far;
+      const lead = U.clamp(q.y + (q.vy || 0) * 1.2, 5, FW - 5);
+      let best = null, bs = -1e9;
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2, r = 8;
+        const x = U.clamp(e.x + Math.cos(a) * r, S.los + 1.5, 108), y = U.clamp(e.y + Math.sin(a) * r, 2.5, FW - 2.5);
+        let open = 9, mate = 9;
+        for (const o of S.ents) {
+          if (o === e || o.down) continue;
+          const d = Math.hypot(o.x + o.vx * 0.4 - x, o.y + o.vy * 0.4 - y);
+          if (o.side === 'D') open = Math.min(open, d);
+          else if (o.wps) mate = Math.min(mate, Math.hypot((o.spot || o).x - x, (o.spot || o).y - y));
+        }
+        const turn = ((x - e.x) * e.vx + (y - e.y) * e.vy) / (r * (e.sp || 1)); // he would rather not turn right around
+        const s = open + Math.min(mate, 8) * 0.7 - Math.abs(x - S.los - depth) * 0.35 - Math.abs(y - lead) * 0.1 + turn * 1.5;
+        if (s > bs) { bs = s; best = { x, y }; }
+      }
+      e.spot = best; e.spotT = S.t + 0.9;
+      e.cut = true;
+    }
+    if (e.cut) { const l = Math.hypot(e.spot.x - e.x, e.spot.y - e.y) || 1, v = Math.hypot(e.vx, e.vy); if (v > 2 && (e.vx * (e.spot.x - e.x) + e.vy * (e.spot.y - e.y)) / l > 0.95 * v) e.cut = false; }
+    moveToward(e, e.spot.x, e.spot.y, e.sp * 0.92, dt, 34);
+    keepIn(e);
   }
   // He runs the route that is drawn. Before each corner he plants and cuts, early enough to come out of the turn on the
   // next line at speed (how early depends on how fast he is going and how sharp the corner is), and then stays on it.
@@ -2365,6 +2410,7 @@ const Game = (() => {
   }
 
   // ---------------------------------------------------------------- interception returns (played live)
+  const CHASE = 1.05; // the closing burst the coverage team gets, as defenders do on any other play
   function updateReturn(dt) {
     const c = S.carrier, ball = S.ball, kicked = S.retKind === 'ko';
     // on kickoff returns every blocker takes his own man: the most dangerous free tackler first, blocked by whoever is closest
@@ -2387,8 +2433,16 @@ const Game = (() => {
           if (S.t >= e.engUntil || e.engBy.down) { e.engBy = null; e.immune = S.t + 1.0; }
           else { moveToward(e, c.x, c.y, e.sp * 0.15, dt, 10); continue; }
         }
-        const ip = pursue(e, c, e.sp);
-        moveToward(e, ip.x, ip.y, e.sp, dt, 30);
+        const gap = dist(e, c), front = c.x - e.x;
+        if (kicked && (e.deep || e.role === 'K') && front > 0 && gap > 9) {
+          // the last line stays between him and the end zone and lets him come
+          moveToward(e, Math.max(c.x - 17, 1), U.lerp(e.role === 'K' ? C : e.lane, c.y, 0.7), e.sp * 0.85, dt, 26, true);
+          continue;
+        }
+        const ip = pursue(e, c, e.sp * (kicked ? CHASE : 1));
+        // from a distance each man keeps his lane, so there is somebody wherever the runner cuts
+        const keep = kicked && e.lane !== undefined && front > 0 ? U.clamp((gap - 5) / 14, 0, 1) * 0.4 : 0;
+        moveToward(e, ip.x, U.lerp(ip.y, e.lane === undefined ? ip.y : e.lane, keep), e.sp * (kicked ? CHASE : 1), dt, 30);
       } else {
         // teammates get between the returner and the closest chaser
         const mine = job.get(e), th = kicked ? null : nearestDef(c, 9, false, 'O');
@@ -2412,7 +2466,7 @@ const Game = (() => {
           continue;
         }
         const blk = b.p ? b.p.a.blk || 45 : 45, str = d.p ? d.p.a.str : 55;
-        d.engBy = b; d.engUntil = S.t + (S.retKind === 'ko' ? U.rand(1.2, 2.9) : U.rand(0.5, 1.2)) * U.clamp((blk + 30) / (str + 30), 0.6, 1.4);
+        d.engBy = b; d.engUntil = S.t + (S.retKind === 'ko' ? U.rand(0.8, 2) : U.rand(0.5, 1.2)) * U.clamp((blk + 30) / (str + 30), 0.6, 1.4);
         break;
       }
     }
@@ -2745,7 +2799,7 @@ const Game = (() => {
     E.push(kent);
     const cov = [...new Set([...ku.lb, ...ku.s, ...ku.cb, ...ku.wrs.slice(1), ku.te, ...ku.rbs, ...ku.dl].filter(Boolean))].slice(0, 10);
     const lanes = [4, 9, 14, 19, 23.5, 30, 34.5, 39.5, 44.5, 49.5];
-    cov.forEach((p, i) => E.push(blankEnt(p, 'O', 'G', 34.2, lanes[i])));
+    cov.forEach((p, i) => { const e = blankEnt(p, 'O', 'G', 34.2, lanes[i]); e.lane = lanes[i]; e.deep = i === 3 || i === 6; E.push(e); }); // two safeties stay back
     const kpw = ku.k ? ku.k.a.kpw : 60;
     const land = U.clamp(35 + U.gauss(61 + (kpw - 70) * 0.25, 4), 84, 108);
     const ly = U.clamp(C + U.rand(-10, 10), 7, FW - 7);
@@ -2881,9 +2935,10 @@ const Game = (() => {
       }
       return;
     }
-    // coverage sprints down their lanes and converges; the return team drops back to set up blocks
+    // coverage sprints down in its lanes, squeezing toward the ball as a wall; the return team drops back to set up blocks
     for (const e of S.ents) {
-      if (e.role === 'G' || e.role === 'K') moveToward(e, K.land - 2, e.y + (K.ly - e.y) * 0.45, e.sp * (e.role === 'K' ? 0.7 : 1), dt);
+      if (e.role === 'G') moveToward(e, K.land - (e.deep ? 24 : 2), U.lerp(e.lane, K.ly, 0.5), e.sp * (e.deep ? 0.8 : 1), dt);
+      else if (e.role === 'K') moveToward(e, K.land - 2, e.y + (K.ly - e.y) * 0.45, e.sp * 0.7, dt);
       else if (e.role === 'B') moveToward(e, K.land - 13 - (72 - Math.min(72, e.x)) * 0.15, e.y + (K.ly - e.y) * 0.35, e.sp * 0.85, dt);
       else if (e.role === 'KR') moveToward(e, Math.min(K.land, 103), K.ly, e.sp, dt, 30, true);
     }
