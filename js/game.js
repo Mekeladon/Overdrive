@@ -1882,6 +1882,7 @@ const Game = (() => {
       // He judges where it will come down, better hands meaning a better read, so some balls arrive off his body.
       if (e.read !== b) { const sd = 0.46 - ((e.p ? e.p.a.cat : 50) - 60) * 0.005; e.read = b; e.rx = U.gauss(0, sd * 0.7); e.ry = U.gauss(0, sd); }
       highPoint(e, b);
+      if (leaves(b)) { moveToward(e, spotOf(b).x, spotOf(b).y, e.sp, dt, 40, true); keepIn(e); return; }
       const at = spotOf(b), tx = at.x + e.rx, ty = at.y + e.ry;
       // Run through the catch: hold the pace that meets the ball on time and keep going. Only a ball that is
       // short, behind him or on a stopping route makes him pull up and wait for it.
@@ -1902,35 +1903,41 @@ const Game = (() => {
       moveToward(e, d ? d.x - 0.8 : e.x, d ? d.y : e.y, e.sp * 0.5, dt);
       return;
     }
-    if (routeOver(e)) return scrambleDrill(e, dt);
-    runRoute(e, dt);
+    if (routeOver(e)) scrambleDrill(e, dt); else runRoute(e, dt);
+    keepIn(e);
   }
-  // Scramble drill: once a receiver has had his route finished for a second and the quarterback still has the ball, or
-  // the quarterback leaves the pocket, he stops standing around and works to get open.
-  const DRILL = 1;
+  // Scramble drill: his route is over and the quarterback still has the ball, or the quarterback leaves the pocket, or
+  // the play has simply gone on too long. Then he stops running his route and works to get open.
+  const DRILL = 0.5, LONG = 4.2;
   function routeOver(e) {
     const q = S.qb;
-    if (S.play.type !== 'pass' || S.thrown || S.carrier || !q || S.ball.state !== 'held') return false;
-    if (e.drill) return true;
+    if (S.play.type !== 'pass' || S.carrier || !q) return false;
+    if (e.drill) return true; // and he keeps at it while the ball is in the air to someone else
+    if (S.thrown || S.ball.state !== 'held') return false;
     const n = e.wps.length, end = e.wps[n - 1], prev = n > 1 ? e.wps[n - 2] : e.from || e;
     const l = Math.hypot(end.x - prev.x, end.y - prev.y) || 1;
     const past = ((e.x - end.x) * (end.x - prev.x) + (e.y - end.y) * (end.y - prev.y)) / l; // how far beyond the end of the drawn route
-    if (e.ri >= n - 1 && past > -0.8 && e.doneT === undefined) e.doneT = S.t;
     const wall = e.x > 108 || ((e.y < 2 || e.y > FW - 2) && e.ri >= n - 1); // no field left to run his route in
-    const out = Math.abs(q.y - C) > 7 && S.t > 1.5 && e.doneT !== undefined;
-    return (e.drill = out || (e.doneT !== undefined && S.t - e.doneT > (wall ? 0.3 : DRILL)));
+    if (e.doneT === undefined && e.ri >= n - 1 && (past > -0.8 || wall)) e.doneT = S.t;
+    const out = Math.abs(q.y - C) > 7 && S.t > 1.8;
+    if (!(out || S.t > LONG || (e.doneT !== undefined && S.t - e.doneT > (wall ? 0.15 : e.stopEnd ? 1 : DRILL)))) return false;
+    // short men go deep, deep men come back short
+    const room = 108 - S.los, deep = Math.min(24, room), low = Math.min(8, room * 0.35);
+    e.depth = e.x - S.los < Math.min(13, (deep + low) / 2) ? deep : low;
+    return (e.drill = true);
   }
-  // He looks for grass: away from defenders and teammates, on the side the quarterback is on, at a depth that suits
-  // where he is. Deep men come back to the ball, short men turn upfield or slide along with the quarterback.
+  // He heads for that depth through open grass: away from defenders and teammates, on the side the quarterback is on.
+  // Once he is there he keeps moving around to stay open.
   function scrambleDrill(e, dt) {
     const q = S.qb;
-    if (!e.spot || S.t > e.spotT) {
-      const far = e.x - S.los, depth = far > 18 ? Math.max(12, far - 9) : far < 6 ? far + 6 : far;
+    if (!e.spot || S.t > e.spotT || Math.hypot(e.spot.x - e.x, e.spot.y - e.y) < 0.6) {
       const lead = U.clamp(q.y + (q.vy || 0) * 1.2, 5, FW - 5);
       let best = null, bs = -1e9;
       for (let i = 0; i < 16; i++) {
         const a = (i / 16) * Math.PI * 2, r = 8;
         const x = U.clamp(e.x + Math.cos(a) * r, S.los + 1.5, 108), y = U.clamp(e.y + Math.sin(a) * r, 2.5, FW - 2.5);
+        const go = Math.hypot(x - e.x, y - e.y);
+        if (go < 3) continue; // up against the edge of the field: that is standing still
         let open = 9, mate = 9;
         for (const o of S.ents) {
           if (o === e || o.down) continue;
@@ -1938,16 +1945,15 @@ const Game = (() => {
           if (o.side === 'D') open = Math.min(open, d);
           else if (o.wps) mate = Math.min(mate, Math.hypot((o.spot || o).x - x, (o.spot || o).y - y));
         }
-        const turn = ((x - e.x) * e.vx + (y - e.y) * e.vy) / (r * (e.sp || 1)); // he would rather not turn right around
-        const s = open + Math.min(mate, 8) * 0.7 - Math.abs(x - S.los - depth) * 0.35 - Math.abs(y - lead) * 0.1 + turn * 1.5;
+        const turn = ((x - e.x) * e.vx + (y - e.y) * e.vy) / (go * (e.sp || 1)); // he would rather not turn right around
+        const s = open * 0.8 + Math.min(mate, 8) * 0.6 - Math.abs(x - S.los - e.depth) * 0.9 - Math.abs(y - lead) * 0.1 + turn * 1.5;
         if (s > bs) { bs = s; best = { x, y }; }
       }
-      e.spot = best; e.spotT = S.t + 0.9;
+      e.spot = best || { x: e.x, y: C }; e.spotT = S.t + 0.9;
       e.cut = true;
     }
     if (e.cut) { const l = Math.hypot(e.spot.x - e.x, e.spot.y - e.y) || 1, v = Math.hypot(e.vx, e.vy); if (v > 2 && (e.vx * (e.spot.x - e.x) + e.vy * (e.spot.y - e.y)) / l > 0.95 * v) e.cut = false; }
     moveToward(e, e.spot.x, e.spot.y, e.sp * 0.92, dt, 34);
-    keepIn(e);
   }
   // He runs the route that is drawn. Before each corner he plants and cuts, early enough to come out of the turn on the
   // next line at speed (how early depends on how fast he is going and how sharp the corner is), and then stays on it.
@@ -1972,7 +1978,10 @@ const Game = (() => {
     if (tx > 109) tx = 109;
     moveToward(e, tx, U.clamp(ty, 1, FW - 1), e.sp, dt, 34);
   }
-  const keepIn = (e) => { e.y = U.clamp(e.y, 0.8, FW - 0.8); e.x = Math.min(e.x, 109.3); };
+  const keepIn = (e) => {
+    if (e.y < 0.8 || e.y > FW - 0.8) { e.y = U.clamp(e.y, 0.8, FW - 0.8); if ((e.y < C) === (e.vy < 0)) e.vy = 0; }
+    if (e.x > 109.3) { e.x = 109.3; e.vx = Math.min(e.vx, 0); }
+  };
 
   function defenseAI(e, dt) {
     const b = S.ball;
@@ -2178,6 +2187,7 @@ const Game = (() => {
     let t = b.T;
     while (t > b.t && ballAt(b, t).z < z) t -= 1 / 60;
     if (t < b.t + 0.25) return null;
+    if (leaves(b)) return null;
     const p = ballAt(b, t), land = Math.hypot(b.tx - e.x, b.ty - e.y);
     if (Math.hypot(p.x - e.x, p.y - e.y) / (t - b.t) > e.sp * 0.98) return null; // he can't get there in time
     const over = land / (b.T - b.t) > e.sp * 1.02, floats = b.peak > 3.5;
@@ -2187,7 +2197,10 @@ const Game = (() => {
   }
   const jump = (e, h) => { e.jv = Math.sqrt(2 * HOP_G * h); e.jz = 0.01; pose(e, 'reach', 0.9); };
   // where the pass will be caught, and when
-  const spotOf = (b) => b.hi || { x: b.tx, y: b.ty, t: b.T };
+  // (a ball on its way out of bounds is played from just inside the line; nobody chases it off the field)
+  const EDGE = 0.7;
+  const leaves = (b) => b.ty < EDGE || b.ty > FW - EDGE || b.tx > 109.3;
+  const spotOf = (b) => b.hi || { x: Math.min(b.tx, 109.3), y: U.clamp(b.ty, EDGE, FW - EDGE), t: b.T };
   function goUp(b) {
     if (b.t < 0.1) return;
     const rem = b.T - b.t;
