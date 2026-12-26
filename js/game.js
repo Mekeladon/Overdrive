@@ -1499,6 +1499,7 @@ const Game = (() => {
       if (e.side !== 'D') continue;
       if (e.diveT > 0) { e.diveT -= dt; e.x += e.vx * dt; e.y += e.vy * dt; if (e.diveT <= 0) { e.down = e.hurt ? 9 : 0.8; e.vx = e.vy = 0; } continue; }
       if (e.down > 0) { e.down -= dt; if (e.down <= 0) e.down = 0; continue; }
+      if (e.jz > 0) { e.x += e.vx * dt; e.y += e.vy * dt; continue; }
       if (e.stun > 0) { e.stun -= dt; const f = Math.pow(0.0001, dt); e.vx *= f; e.vy *= f; e.x += e.vx * dt; e.y += e.vy * dt; continue; }
       if (e.engBy) {
         if (S.t >= e.engUntil && !e.held && grabs(e)) continue;
@@ -1560,10 +1561,10 @@ const Game = (() => {
         if (car.y < 0 || car.y > FW || car.x <= -10) return endPlay('oob', car);
       }
       for (const d of S.ents) {
-        if (d.side !== 'D' || d.engBy || d.stun > 0 || d.down || d.diveT > 0) continue;
+        if (d.side !== 'D' || d.engBy || d.stun > 0 || d.down || d.diveT > 0 || S.t < d.graspT) continue;
         if (touching(d, car, HB)) {
           if (tackled(d, car)) return bringDown(car.role === 'QB' && !S.thrown && S.play.type === 'pass' && car.x < S.los ? 'sack' : 'tackle', car, d);
-          if (grabsMask(d, car)) return;
+          if (!d.graspT && grabsMask(d, car)) return; // only the first grab at him can catch the helmet
           missTackle(d, car);
         }
       }
@@ -1575,7 +1576,7 @@ const Game = (() => {
   // Contact on pass plays, judged only by what happens: how hard, where, and when.
   function passContact(b) {
     const inAir = b.state === 'air' && !b.away;
-    const rem = inAir ? b.T - b.t : 0;
+    const rem = inAir ? spotOf(b).t - b.t : 0;
     for (const d of S.ents) {
       if (d.side !== 'D' || d.down || d.diveT > 0 || d.engBy) continue;
       // the passer: any hit knocks him down, a late one is a foul
@@ -1610,13 +1611,13 @@ const Game = (() => {
     const b = S.ball, inAir = b.state === 'air' && !b.away;
     for (const r of S.ents) {
       if (r.side !== 'O' || r.down) continue;
-      const mine = r === S.qb ? S.thrown && S.t - S.throwT > 0.12 : r.wps && (inAir ? r === b.target && b.T - b.t > 0.24 : !S.thrown && r.x > S.los + 4.5);
+      const mine = r === S.qb ? S.thrown && S.t - S.throwT > 0.12 : r.wps && (inAir ? r === b.target && spotOf(b).t - b.t > 0.1 : !S.thrown && r.x > S.los + 4.5);
       if (!mine) continue;
       const dx = r.x - e.x, dy = r.y - e.y, l = Math.hypot(dx, dy) || 1;
       if (Math.abs(dx) > (inAir ? 2.2 : 2.5) || Math.abs(dy) > (inAir ? 2.8 : 3)) continue;
       const nx = dx / l, ny = dy / l, c = (e.vx - r.vx) * nx + (e.vy - r.vy) * ny;
-      const ok = inAir && r !== S.qb ? 3.3 : 2;
-      if (c > ok) { const k = Math.min(c - ok, (ok > 3 ? 30 : 42) * dt); e.vx -= nx * k; e.vy -= ny * k; }
+      const ok = inAir && r !== S.qb ? 3 : 2;
+      if (c > ok) { const k = Math.min(c - ok, (ok > 2 ? 38 : 42) * dt); e.vx -= nx * k; e.vy -= ny * k; }
     }
   }
   // A beaten blocker decides to grab. The rusher is dragged until he tears loose, and it is always called.
@@ -1880,10 +1881,11 @@ const Game = (() => {
     if (b.state === 'air' && b.target === e && !b.away) {
       // He judges where it will come down, better hands meaning a better read, so some balls arrive off his body.
       if (e.read !== b) { const sd = 0.46 - ((e.p ? e.p.a.cat : 50) - 60) * 0.005; e.read = b; e.rx = U.gauss(0, sd * 0.7); e.ry = U.gauss(0, sd); }
-      const tx = b.tx + e.rx, ty = b.ty + e.ry;
+      highPoint(e, b);
+      const at = spotOf(b), tx = at.x + e.rx, ty = at.y + e.ry;
       // Run through the catch: hold the pace that meets the ball on time and keep going. Only a ball that is
       // short, behind him or on a stopping route makes him pull up and wait for it.
-      const rem = b.T - b.t, dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy), v = Math.hypot(e.vx, e.vy);
+      const rem = at.t - b.t, dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy), v = Math.hypot(e.vx, e.vy);
       const need = d / Math.max(rem, 0.05);
       if (e.stride !== b && need >= e.sp * 0.45) e.stride = b;
       if (e.stride === b) {
@@ -1976,7 +1978,7 @@ const Game = (() => {
     const b = S.ball;
     const c = S.carrier;
     if (c && (S.play.type === 'run' ? S.t > 0.42 + (e.role.startsWith('LB') ? 0.2 : 0.45) || e.role === 'DL' : true)) {
-      const chase = S.play.type === 'pass' ? (c === S.caught ? 1.15 : 1.09) : 1.05; // a man carrying the ball is slower than one chasing him
+      const chase = S.play.type === 'pass' ? (c === S.caught ? 1.24 : 1.09) : 1.05; // a man carrying the ball is slower than one chasing him
       const ip = pursue(e, c, e.sp * chase);
       moveToward(e, ip.x, ip.y, e.sp * chase, dt, 30);
       return;
@@ -1984,22 +1986,22 @@ const Game = (() => {
     if (c) { moveToward(e, e.x, e.y, 0, dt); return; }
     if (b.state === 'tip' && Math.hypot(b.x - e.x, b.y - e.y) < 7) { moveToward(e, b.x + b.vx * 0.25, b.y + b.vy * 0.25, e.sp, dt, 30); return; }
     if (b.state === 'air') {
-      const rem = b.T - b.t;
-      const d = Math.hypot(b.tx - e.x, b.ty - e.y);
+      const at = spotOf(b), rem = at.t - b.t;
+      const d = Math.hypot(at.x - e.x, at.y - e.y);
       if (!b.away && d < 14 && d / e.sp < rem + 0.35 && S.t - b.t0 > 0.12 + (e.p ? (100 - e.p.a.cov) / 400 : 0.15)) {
-        moveToward(e, b.tx, b.ty, e.sp, dt, 24);
+        moveToward(e, at.x, at.y, e.sp, dt, 24);
         return;
       }
       // everyone else in coverage rallies: get between the catch and the end zone while the ball is in the air
       if (!b.away && !e.rush && e.role !== 'DL' && d < 28 && S.t - b.t0 > 0.2) {
-        const over = e.x > b.tx ? Math.min(4, (e.x - b.tx) * 0.5) : 2.5;
+        const over = e.x > at.x ? Math.min(4, (e.x - at.x) * 0.5) : 2.5;
         // a receiver catching it on the run won't be standing there when he arrives: cut off where he is going
         const r = b.target;
         if (r && Math.hypot(r.vx, r.vy) > 3) {
-          const ip = interceptPt(e, { x: b.tx - r.vx * rem, y: b.ty - r.vy * rem, vx: r.vx, vy: r.vy }, e.sp);
+          const ip = interceptPt(e, { x: at.x - r.vx * rem, y: at.y - r.vy * rem, vx: r.vx, vy: r.vy }, e.sp);
           if (Math.hypot(ip.x - e.x, ip.y - e.y) / e.sp > rem) { moveToward(e, Math.min(ip.x + 0.8, 109.5), U.clamp(ip.y, 1, FW - 1), e.sp, dt, 24); return; }
         }
-        moveToward(e, Math.min(b.tx + over, 109.5), b.ty, e.sp, dt, 24);
+        moveToward(e, Math.min(at.x + over, 109.5), at.y, e.sp, dt, 24);
         return;
       }
     }
@@ -2033,7 +2035,7 @@ const Game = (() => {
       // trail in the receiver's hip pocket (inside shoulder), not in front of him where the pass is led
       const deep = r.x - S.los > 14;
       const tx = r.x + r.vx * 0.25 + (deep ? 0.6 : 0.1), ty = r.y + r.vy * 0.2 + (r.y < C ? 0.75 : -0.75);
-      moveToward(e, Math.min(tx, 109.5), ty, e.sp * covF, dt, 16 + (e.p ? e.p.a.agi / 20 : 3));
+      moveToward(e, Math.min(tx, 109.5), ty, e.sp * covF, dt, 28 + (e.p ? e.p.a.agi / 20 : 3));
       return;
     }
     if (e.zone === 'deep') {
@@ -2136,10 +2138,10 @@ const Game = (() => {
     return n <= 1 ? Math.max(0.01, n) : 0;
   }
   // How much of an arm a defender next to the receiver has in there as the ball arrives: 0 = none, 1 = right on it.
-  const ARM_K = 0.5;
+  const ARM_K = 0.7;
   const ARM = { rx: 1.05, ry: 1.45 };
   function armIn(d, b) {
-    if (d.side !== 'D' || d.engBy || d.diveT > 0 || !canPlayBall(d, b) || b.z > REACH.hUp) return 0;
+    if (d.side !== 'D' || d.engBy || d.diveT > 0 || !canPlayBall(d, b) || b.z > REACH.hUp + (d.jz || 0)) return 0;
     return Math.max(0, 1 - Math.hypot((b.x - d.x) / ARM.rx, (b.y - d.y) / ARM.ry));
   }
   function canPlayBall(e, b) {
@@ -2148,12 +2150,11 @@ const Game = (() => {
     if (e.side === 'O') return ELIG.includes(e.role) && e !== S.qb;
     return e.side === 'D';
   }
-  // players whose spot the ball is about to cross get their hands up, and defenders can lay out for it
+  // Players whose spot the ball is about to cross get their hands up. Defenders stay on their feet: they get an arm in
+  // or go up with the receiver, and are there to make the tackle.
   function anticipate(b, look) {
     const f = b.state === 'air' ? ballAt(b, b.t + look) : { x: b.x + b.vx * look, y: b.y + b.vy * look, z: b.z + b.vz * look - 11 * look * look };
     if (f.z > 4.2) return;
-    const tg = b.state === 'air' ? b.target : null;
-    const coming = tg && !tg.down && !(tg.stun > 0) && Math.hypot(b.tx - tg.x, b.ty - tg.y) < tg.sp * (b.T - b.t) + 1; // the receiver will be there for it
     for (const e of S.ents) {
       if (!canPlayBall(e, b) || e.diveT > 0 || e.antic === b) continue;
       // rushers and men in blocks have their hands full (see throwAt for the ones who jump at the pass)
@@ -2162,29 +2163,50 @@ const Game = (() => {
       if (d > 2.2) continue;
       e.antic = b;
       pose(e, 'reach', 0.7);
-      // a defender only lays out when he can get there first; otherwise he plays the receiver's hands
-      let rd = 9;
-      for (const o of S.ents) if (o.side === 'O' && ELIG.includes(o.role) && !o.down) rd = Math.min(rd, Math.hypot(f.x - o.x - o.vx * look, (f.y - o.y - o.vy * look) * 0.8), Math.hypot(f.x - o.x, (f.y - o.y) * 0.8));
-      // With a receiver there he stays on his feet, gets an arm in and is there to make the tackle. He lays out only when
-      // the ball is his alone and his legs won't get him there.
-      if (e.side === 'D' && !S.carrier && !coming && rd > 1.7 && d < rd - 0.6) {
-        const mx = dx - e.vx * look, my = dy - e.vy * look; // how far off he will be if he just keeps running
-        if (Math.hypot(mx / (REACH.rx + 0.12), my / REACH.ry) > 1.1 && Math.hypot(mx / 1.4, my / 1.5) < 1) {
-          const t = Math.max(look - 0.02, 0.2);
-          e.diveT = t; e.vx = U.clamp(dx / t, -8, 8); e.vy = U.clamp(dy / t, -8, 8);
-        }
-      }
     }
   }
   // A receiver leaves his feet for a ball that is going to sail over his head: he times it so his hands meet the ball
   // at the top. How high he gets comes from agility and height. If he can simply run under it, he does.
   const HOP_G = 16;
-  const leapOf = (e) => U.clamp(1.05 + ((e.p ? e.p.a.agi : 60) - 70) * 0.012 + ((e.p && e.p.ht ? e.p.ht : 72) - 73) * 0.03, 0.7, 1.7);
+  const leapOf = (e) => U.clamp(1.25 + ((e.p ? e.p.a.agi : 60) - 70) * 0.012 + ((e.p && e.p.ht ? e.p.ht : 72) - 73) * 0.03, 0.9, 1.9);
+  // Going up to get it: with a defender around, a floating pass is taken at the top of a jump instead of waiting for it to
+  // come down to the chest. So is one he stands under, and one that would otherwise go over his head. This picks the
+  // place and the moment; everyone going for the ball then heads there.
+  function highPoint(e, b) {
+    if (b.hi || b.noHi || b.away || b.t < 0.1 || b.T - b.t > 0.9) return b.hi;
+    const z = REACH.hUp + leapOf(e) * 0.7;
+    let t = b.T;
+    while (t > b.t && ballAt(b, t).z < z) t -= 1 / 60;
+    if (t < b.t + 0.25) return null;
+    const p = ballAt(b, t), land = Math.hypot(b.tx - e.x, b.ty - e.y);
+    if (Math.hypot(p.x - e.x, p.y - e.y) / (t - b.t) > e.sp * 0.98) return null; // he can't get there in time
+    const over = land / (b.T - b.t) > e.sp * 1.02, floats = b.peak > 3.5;
+    const fight = S.ents.some((d) => d.side === 'D' && !d.down && !d.engBy && !d.rush && dist(d, e) < 2.4);
+    if (!over && !(floats && (fight || (land < 3 && Math.hypot(e.vx, e.vy) < 3.5)))) return null;
+    return (b.hi = { x: p.x, y: p.y, z: p.z, t });
+  }
+  const jump = (e, h) => { e.jv = Math.sqrt(2 * HOP_G * h); e.jz = 0.01; pose(e, 'reach', 0.9); };
+  // where the pass will be caught, and when
+  const spotOf = (b) => b.hi || { x: b.tx, y: b.ty, t: b.T };
   function goUp(b) {
     if (b.t < 0.1) return;
     const rem = b.T - b.t;
+    // defenders next to a receiver who goes up go up with him, a little later if they cover less well
+    for (const d of S.ents) if (d.hopAt && S.t >= d.hopAt) { d.hopAt = 0; if (!d.down && !(d.diveT > 0) && !(d.jz > 0)) jump(d, leapOf(d)); }
+    if (b.hi) {
+      const e = b.target, h = b.hi, left = h.t - b.t, up = Math.min(leapOf(e), h.z - REACH.hUp + 0.3);
+      if (e.hop !== b && left <= Math.sqrt((2 * up) / HOP_G)) {
+        const wx = (h.x + (e.rx || 0) - e.x) / Math.max(left, 0.1), wy = (h.y + (e.ry || 0) - e.y) / Math.max(left, 0.1);
+        if (e.down > 0 || e.stun > 0 || Math.hypot(wx, wy) > e.sp * 1.4) { b.hi = null; b.noHi = true; } // he won't make it
+        else {
+          e.hop = b; jump(e, up);
+          e.vx += U.clamp(wx - e.vx, -3, 3); e.vy += U.clamp(wy - e.vy, -3, 3);
+          for (const d of S.ents) if (d.side === 'D' && !d.down && !d.engBy && !d.rush && dist(d, e) < 2.2) d.hopAt = S.t + (100 - (d.p ? d.p.a.cov : 60)) / 900;
+        }
+      }
+    }
     for (const e of S.ents) {
-      if (e.side !== 'O' || e.jz > 0 || e.hop === b || e.stun > 0 || !canPlayBall(e, b)) continue;
+      if (e.side !== 'O' || e.jz > 0 || e.hop === b || (b.hi && e === b.target) || e.stun > 0 || !canPlayBall(e, b)) continue;
       const land = Math.hypot(b.tx - e.x, b.ty - e.y);
       if (b.target === e && rem > 0.08 && land / rem <= e.sp * 0.82 && !S.ents.some((d) => d.side === 'D' && !d.down && Math.hypot(d.x - b.tx, d.y - b.ty) < land - 0.4)) continue;
       let c = null, low = false;
@@ -2313,10 +2335,8 @@ const Game = (() => {
   // ---------------------------------------------------------------- animation helpers
   function pose(e, name, t) { if (e) { e.pose = name; e.poseT = t; } }
   function swat(d, b) {
-    // he swings an arm through the ball and knocks it away; only a ball beyond his arm takes him off his feet
-    const t = 0.28;
+    // he swings an arm through the ball and knocks it away, and stays on his feet
     d.pose = 'reach'; d.poseT = 0.9;
-    if (Math.hypot(b.x - d.x, (b.y - d.y) * 0.8) > 1.3 && !(d.diveT > 0)) { d.diveT = t; d.vx = U.clamp((b.x - d.x) / t, -5, 5); d.vy = U.clamp((b.y - d.y) / t, -5, 5); }
     fxPop(b.x, b.y, b.z);
   }
   // A tackle is decided by the hit you see: square contact brings him down, a glancing one slides off. Better
@@ -2337,7 +2357,7 @@ const Game = (() => {
     const cutting = car.juke > 0 || S.jukeCd > 0.45;
     if (offCenter(d.x, d.y, d.pvx, d.pvy, car, car.pvx, car.pvy, HB) > (cutting ? 0.3 : 0.7)) return false;
     const force = closing(d, car) * Math.sqrt((d.p ? d.p.wt : 220) / 220) * (cutting ? 0.77 : 1);
-    return force > 14.6 + (car === S.caught && S.t - S.catchT < 0.8 ? 2 : 0) + ((car.p ? car.p.a.str : 60) - 60) * 0.04;
+    return force > 14.6 + (car === S.caught ? (S.t - S.catchT < 0.8 ? 3 : 2) : 0) + ((car.p ? car.p.a.str : 60) - 60) * 0.04;
   }
   function bringDown(type, car, d) {
     if (car === S.caught && !S.ret && S.t - S.catchT < 0.2 && closing(d, car) > 8) {
@@ -2403,6 +2423,14 @@ const Game = (() => {
   }
   const hurtTxt = (h) => (h.back ? 'OUT A FEW PLAYS' : h.w ? `${h.n.toUpperCase()} · OUT ${h.w} WEEK${h.w > 1 ? 'S' : ''}` : `${h.n.toUpperCase()} · OUT FOR THE GAME`);
   function missTackle(d, car) {
+    // On a receiver he does not go flying past: he keeps his feet, gets a hand on him that slows him down, and has another
+    // go. Only a juke, or a hit at full speed in the open field, leaves him on the ground.
+    if (car === S.caught && !S.ret && !(car.juke > 0) && (S.t - S.catchT < 1 || closing(d, car) < 8)) {
+      d.graspT = S.t + 0.3; d.off = undefined;
+      pose(d, 'reach', 0.35);
+      car.vx *= 0.75; car.vy *= 0.75; car.bump = 0.15;
+      return;
+    }
     // he keeps going on his own line, past the runner, and ends up on the ground
     const t = 0.3, v = Math.hypot(d.pvx, d.pvy) || 1, k = Math.max(5, Math.min(v, 9)) / v;
     d.diveT = t; d.off = undefined;
