@@ -114,9 +114,9 @@ The same files also run as a claude.ai artifact.
 Nothing on the field is decided by a hidden roll. Ratings change what players can do, and chance only affects what they try (an aim, a route to the ball, a grab), which you then see.
 
 - Tackles: square contact brings the runner down, a glancing hit slides off. A juke makes him a smaller target.
-- Catches: decided by where the ball meets the hands. Off the fingertips it usually falls incomplete.
+- Catches: decided by where the ball meets the hands. A receiver with nobody near him rarely drops a ball that hits him. With a defender in reach, the closer he is and the better he covers, the more likely he knocks it out. Off the fingertips it usually falls incomplete.
 - Jumping: with a defender on him, a receiver goes up and takes a floating pass at the top of his jump instead of waiting for it to come down. He also jumps for lobs he is standing under and for balls that would sail over his head. The defender next to him goes up too. How high depends on agility and height, and he has to land in bounds. An open receiver on the move still catches it in stride.
-- Defenders never dive at a pass. After the catch, a tackler who only gets a piece of the receiver keeps his feet, slows him down and tries again; only a juke or a full-speed miss in the open field puts him on the ground.
+- Defenders never dive at a pass, and a missed tackle never puts them on the ground. Only the man who makes the tackle goes down, together with the runner. A defender who misses is carried past by his own speed and has to turn and chase; on a receiver he gets a hand in, slows him down and tries again.
 - Injuries: only from very hard hits, sooner if a man is tired. He goes down with a red cross over him, limps off and his backup comes in. He can miss a few plays, the game, or weeks (`slam` and `hurt` in `js/game.js`; `p.inj` in the save). Simulated games have them too. Settings can turn them off.
 - Fumbles: only on violent hits. The ball is live and whoever reaches it first has it.
 - Kicks: good when the ball passes between the posts and over the bar. The green zone is the width of the posts. The rush keeps coming: wait too long (about 2 to 3 seconds) and it reaches the holder and blocks the kick.

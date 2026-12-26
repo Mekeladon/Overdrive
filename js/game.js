@@ -1319,7 +1319,7 @@ const Game = (() => {
         const car = S.carrier;
         if (car && (a === car || b === car)) {
           const o = a === car ? b : a;
-          if (o.side === car.side) continue;          // the runner squeezes through his own blockers
+          if (o.side === car.side || S.t < o.slipT) continue; // the runner squeezes through his own blockers
           if (o.engBy) k = 0.45;                       // and slides off defenders who are tied up in blocks
         } else if (a.side === b.side) k = 0.55;
         else if ((a.role === 'OL' && b.side === 'D') || (b.role === 'OL' && a.side === 'D')) k = 0.45;
@@ -1500,6 +1500,7 @@ const Game = (() => {
       if (e.diveT > 0) { e.diveT -= dt; e.x += e.vx * dt; e.y += e.vy * dt; if (e.diveT <= 0) { e.down = e.hurt ? 9 : 0.8; e.vx = e.vy = 0; } continue; }
       if (e.down > 0) { e.down -= dt; if (e.down <= 0) e.down = 0; continue; }
       if (e.jz > 0) { e.x += e.vx * dt; e.y += e.vy * dt; continue; }
+      if (slips(e, dt)) continue;
       if (e.stun > 0) { e.stun -= dt; const f = Math.pow(0.0001, dt); e.vx *= f; e.vy *= f; e.x += e.vx * dt; e.y += e.vy * dt; continue; }
       if (e.engBy) {
         if (S.t >= e.engUntil && !e.held && grabs(e)) continue;
@@ -1880,7 +1881,7 @@ const Game = (() => {
     const b = S.ball;
     if (b.state === 'air' && b.target === e && !b.away) {
       // He judges where it will come down, better hands meaning a better read, so some balls arrive off his body.
-      if (e.read !== b) { const sd = 0.46 - ((e.p ? e.p.a.cat : 50) - 60) * 0.005; e.read = b; e.rx = U.gauss(0, sd * 0.7); e.ry = U.gauss(0, sd); }
+      if (e.read !== b) { const sd = Math.max(0.08, 0.26 - ((e.p ? e.p.a.cat : 50) - 60) * 0.004); e.read = b; e.rx = U.gauss(0, sd * 0.7); e.ry = U.gauss(0, sd); }
       highPoint(e, b);
       if (leaves(b)) { moveToward(e, spotOf(b).x, spotOf(b).y, e.sp, dt, 40, true); keepIn(e); return; }
       const at = spotOf(b), tx = at.x + e.rx, ty = at.y + e.ry;
@@ -2088,6 +2089,7 @@ const Game = (() => {
 
   // Bullet: fast and flat (a defender underneath can get a hand on it). Lob: floats over coverage, but hangs
   // in the air longer so defenders can close, and it is a little less accurate.
+  const CPU_ERR = 4;   // the CPU passer misses by more, so his bad throws are visibly off target
   const PASS = { bullet: { v: 1.22, err: 0.85 }, lob: { v: 0.96, err: 1.15 } };
   function passPeak(type, d0) { return type === 'lob' ? Math.min(10.5, 2 + d0 * 0.24) : type === 'bullet' ? Math.min(3.4, 1.3 + d0 * 0.06) : Math.min(11, 1.2 + d0 * 0.2); }
   function throwAt(ax, ay, away, typeIn) {
@@ -2097,7 +2099,7 @@ const Game = (() => {
     const PT = PASS[type];
     const pressure = S.ents.some((d) => d.side === 'D' && !d.engBy && dist(d, qb) < 2.2) ? 1.9 : 1;
     // the CPU passer gets extra spray so it can't drop every ball into a perfect window
-    const err = away ? 0 : d0 * U.clamp(0.1 - (p ? p.a.tha : 60) * 0.00085, 0.012, 0.09) * pressure * (S.userOff ? 1 : 1.05) * PT.err;
+    const err = away ? 0 : d0 * U.clamp(0.1 - (p ? p.a.tha : 60) * 0.00085, 0.012, 0.09) * pressure * (S.userOff ? 1 : CPU_ERR) * PT.err;
     const ang = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * err;
     const tx = ax + Math.cos(ang) * r, ty = ay + Math.sin(ang) * r;
     const speed = (17 + (p ? p.a.thp : 60) * 0.1) * PT.v;
@@ -2147,8 +2149,9 @@ const Game = (() => {
     return n <= 1 ? Math.max(0.01, n) : 0;
   }
   // How much of an arm a defender next to the receiver has in there as the ball arrives: 0 = none, 1 = right on it.
-  const ARM_K = 0.7;
-  const ARM = { rx: 1.05, ry: 1.45 };
+  const ARM_K = 0.9;
+  const ARM = { rx: 1.25, ry: 1.7 };
+  const CLEAR = 1.6; // a receiver with no defender this close (yards) has an easy catch
   function armIn(d, b) {
     if (d.side !== 'D' || d.engBy || d.diveT > 0 || !canPlayBall(d, b) || b.z > REACH.hUp + (d.jz || 0)) return 0;
     return Math.max(0, 1 - Math.hypot((b.x - d.x) / ARM.rx, (b.y - d.y) / ARM.ry));
@@ -2297,7 +2300,8 @@ const Game = (() => {
       }
       // The catch is decided by where the ball meets him: in the hands or on the fingertips. How far out he can
       // still hold it comes from his catching rating. If a defender is on the ball too, whoever is better placed gets it.
-      const off = ballOff(e, b, bvx, bvy), hands = 0.5 + (e.p ? e.p.a.cat : 50) * 0.0035 - (tipped ? 0.15 : 0);
+      const off = ballOff(e, b, bvx, bvy);
+      let hands = 0.5 + (e.p ? e.p.a.cat : 50) * 0.0035 - (tipped ? 0.15 : 0);
       if (dOn) {
         const dOff = ballOff(dOn, b, bvx, bvy);
         if (LOG) LOG.push({ k: 'contest', off, dOff });
@@ -2311,6 +2315,7 @@ const Game = (() => {
       }
       // A defender beside him with an arm in makes it harder to hold: only a ball that is well placed in his hands is
       // still a catch, the rest is knocked out. The closer the defender and the better he covers, the more it takes.
+      if (!dOn && !tipped && !S.ents.some((d) => d.side === 'D' && !d.down && dist(d, e) < CLEAR)) hands += 0.2; // nobody near him: a ball that hits him is caught
       let arm = 0, by = null;
       for (const d of S.ents) { const a = armIn(d, b); if (a > arm) { arm = a; by = d; } }
       if (by && !tipped) {
@@ -2373,15 +2378,6 @@ const Game = (() => {
     return force > 14.6 + (car === S.caught ? (S.t - S.catchT < 0.8 ? 3 : 2) : 0) + ((car.p ? car.p.a.str : 60) - 60) * 0.04;
   }
   function bringDown(type, car, d) {
-    if (car === S.caught && !S.ret && S.t - S.catchT < 0.2 && closing(d, car) > 8) {
-      // hit hard as the ball arrives, before he has it tucked away: it is jarred out and falls
-      S.carrier = null; S.caught = null;
-      tip({ x: car.x, y: car.y, z: 1.3, touched: new Set([car]) }, d, d.pvx * 0.25, d.pvy * 0.25 + U.rand(-1, 1), U.rand(-3, -1));
-      Sim.st(M, d.p, 'pd');
-      slam(d, car);
-      fxPop(car.x, car.y, 1.3); tackleAnim(d, car); car.down = car.hurt ? 9 : 1.2;
-      return;
-    }
     if (type === 'tackle' && car.airC && car.x + 0.4 >= 100) return endPlay('td', car); // he held on through the hit in the end zone
     if (jarred(d, car)) return fumble(car, d, type === 'sack');
     endPlay(type, car, d);
@@ -2435,23 +2431,29 @@ const Game = (() => {
     e.hurt = true; M.inj[e.p.id] = h; S.hurts.push(e.p);
   }
   const hurtTxt = (h) => (h.back ? 'OUT A FEW PLAYS' : h.w ? `${h.n.toUpperCase()} · OUT ${h.w} WEEK${h.w > 1 ? 'S' : ''}` : `${h.n.toUpperCase()} · OUT FOR THE GAME`);
+  // A missed tackle never puts the tackler on the ground: only a man who makes the tackle goes down, with the runner.
   function missTackle(d, car) {
-    // On a receiver he does not go flying past: he keeps his feet, gets a hand on him that slows him down, and has another
-    // go. Only a juke, or a hit at full speed in the open field, leaves him on the ground.
-    if (car === S.caught && !S.ret && !(car.juke > 0) && (S.t - S.catchT < 1 || closing(d, car) < 8)) {
-      d.graspT = S.t + 0.3; d.off = undefined;
-      pose(d, 'reach', 0.35);
-      car.vx *= 0.75; car.vy *= 0.75; car.bump = 0.15;
+    d.off = undefined;
+    if (car === S.caught && !S.ret && !(car.juke > 0)) {
+      // he gets a hand on the receiver, which slows him down, and has another go
+      const early = S.t - S.catchT < 1, k = early ? 0.8 : 0.93;
+      d.graspT = S.t + (early ? 0.35 : 0.6); pose(d, 'reach', 0.35);
+      car.vx *= k; car.vy *= k; car.bump = 0.15;
       return;
     }
-    // he keeps going on his own line, past the runner, and ends up on the ground
-    const t = 0.3, v = Math.hypot(d.pvx, d.pvy) || 1, k = Math.max(5, Math.min(v, 9)) / v;
-    d.diveT = t; d.off = undefined;
-    d.vx = d.pvx * k; d.vy = d.pvy * k;
-    d.stun = 0;
+    // he slides off: his own speed carries him past the runner before he can turn and chase
+    d.slipT = S.t + (car.juke > 0 ? SLIP.juke : SLIP.miss); d.graspT = d.slipT + 0.1;
+    pose(d, 'reach', 0.3);
+    const v = Math.hypot(d.pvx, d.pvy) || 1, m = Math.max(5, Math.min(v, 9)) / v;
+    d.vx = d.pvx * m; d.vy = d.pvy * m; d.stun = 0;
     car.vx *= 0.93; car.vy *= 0.93;
-    fxDust(car.x, car.y);
-    fxText(car.juke > 0 ? 'JUKE!' : 'MISSED TACKLE', car, (car.side === 'O') === S.userOff ? GOOD : BAD);
+  }
+  const SLIP = { juke: 1.1, miss: 1 };
+  function slips(e, dt) {
+    if (!(S.t < e.slipT)) return false;
+    const f = Math.pow(0.12, dt);
+    e.vx *= f; e.vy *= f; e.x += e.vx * dt; e.y += e.vy * dt;
+    return true;
   }
   function tackleAnim(t, car) {
     t.diveT = 0.22; t.down = 0;
@@ -2507,6 +2509,7 @@ const Game = (() => {
     for (const e of S.ents) {
       if (e.diveT > 0) { e.diveT -= dt; e.x += e.vx * dt; e.y += e.vy * dt; if (e.diveT <= 0) { e.down = e.hurt ? 9 : 0.8; e.vx = e.vy = 0; } continue; }
       if (e.down > 0) { e.down -= dt; if (e.down <= 0) e.down = 0; continue; }
+      if (slips(e, dt)) continue;
       if (e === c) { if (!S.userOff && !S.autoCtrl) controlCarrier(e, dt, -1); else carrierAI(e, dt, -1); continue; }
       if (e.side === 'O') {
         if (e.engBy) {
@@ -2555,10 +2558,10 @@ const Game = (() => {
     if (S.jukeCd > 0) S.jukeCd -= dt;
     if (c.x <= 0 || c.y < 0 || c.y > FW) return endPlay('int', c, null);
     for (const d of S.ents) {
-      if (d.side !== 'O' || d.down || d.diveT > 0 || d.engBy) continue;
+      if (d.side !== 'O' || d.down || d.diveT > 0 || d.engBy || S.t < d.graspT) continue;
       if (touching(d, c, HB)) {
         if (tackled(d, c)) return bringDown('int', c, d);
-        if (grabsMask(d, c)) return;
+        if (!d.graspT && grabsMask(d, c)) return;
         missTackle(d, c);
       }
     }
