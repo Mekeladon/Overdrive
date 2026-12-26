@@ -258,7 +258,7 @@ const Sim = (() => {
           gain = -Math.min(loss, yard - 1);
           const sacker = U.weighted([...du.dl, ...du.lb], (p) => (du.dl.includes(p) ? 3 : 1) * (p.a.str + p.a.spd));
           st(m, qb, 'sk'); st(m, sacker, 'sck'); st(m, sacker, 'tkl');
-          if (U.chance(0.08)) { st(m, sacker, 'ff'); if (U.chance(0.5)) { st(m, qb, 'fum'); turnover = 'FUM'; } }
+          if (U.chance(0.18)) { st(m, sacker, 'ff'); if (U.chance(0.5)) { st(m, qb, 'fum'); turnover = 'FUM'; } }
           sec = hurry ? 11 : U.randInt(14, 19);
           playDesc = `${nm(qb)} sacked by ${nm(sacker)}`;
         } else {
