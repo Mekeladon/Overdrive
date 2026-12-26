@@ -401,6 +401,13 @@ const Game = (() => {
   }
 
   // ---------------------------------------------------------------- match flow
+  // In the Pro Bowl everyone wears his conference's uniform and his own team's helmet.
+  function kitOf(p, userSide) {
+    const kit = userSide ? S.kits.user : S.kits.opp, own = p && League.isPB(userSide ? S.user : S.opp) ? League.team(p.team) : null;
+    if (!own) return kit;
+    const lids = S.lids || (S.lids = {}), key = `${userSide}${p.team}`;
+    return lids[key] || (lids[key] = { ...kit, helmet: own.c1, stripe: own.c2 });
+  }
   // opts.user: which team the human coaches (used by the Pro Bowl)
   function start(gameRec, playoff, onFinish, opts = {}) {
     const LS = League.state;
@@ -1093,7 +1100,7 @@ const Game = (() => {
     const acc = 9.5 + (p ? p.a.agi : 50) * 0.075 + (p ? p.a.spd : 50) * 0.015;
     return {
       p, side, role, x, y, vx: 0, vy: 0, sp0, sp: sp0, acc, en: U.clamp(1 - fat, 0.4, 1), sta: p && p.a.sta ? p.a.sta : 65,
-      kit: userSide ? S.kits.user : S.kits.opp, skin: p && p.face ? p.face.skin : 2, user: userSide,
+      kit: kitOf(p, userSide), skin: p && p.face ? p.face.skin : 2, user: userSide,
       face: side === 'O' ? 1 : -1, anim: 0, down: 0, stun: 0, engBy: null, engUntil: 0, immune: 0,
     };
   }

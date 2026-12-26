@@ -135,17 +135,18 @@ const Sprites = (() => {
   const HAIR = ['#1b1b1b', '#3b2416', '#6b4423', '#c9a25a', '#9c3d1c', '#8a8a8a'];
   const spriteCache = {};
 
-  // kit: {helmet, jersey, trim, pants, socks}
+  // kit: {helmet, jersey, trim, pants, socks}, and optionally stripe: a second helmet color, as on the team logo
   function playerSprite(kit, skin, frame) {
-    const key = `${kit.helmet}${kit.jersey}${kit.trim}${kit.pants}${kit.socks}|${skin}|${frame}|${kit.stripes ? 1 : 0}`;
+    const key = `${kit.helmet}${kit.jersey}${kit.trim}${kit.pants}${kit.socks}|${skin}|${frame}|${kit.stripes ? 1 : 0}|${kit.stripe || ''}`;
     if (spriteCache[key]) return spriteCache[key];
     const pal = {
-      h: kit.helmet, H: U.shade(kit.helmet, 0.45), m: '#d9d9d9', s: SKIN[skin] || SKIN[2],
+      c: kit.stripe, h: kit.helmet, H: U.shade(kit.helmet, 0.45), m: '#d9d9d9', s: SKIN[skin] || SKIN[2],
       j: kit.jersey, n: kit.trim, p: kit.pants, k: kit.socks, b: '#151515',
     };
     // frame 3 = arms raised (catching, throwing, swatting at the ball); 4 and 5 = the same while running
     let rows = frame >= 3 ? REACH.concat(LEGS[frame - 3].map((r) => '.' + r)) : BODY.concat(LEGS[frame % 3]);
     if (kit.stripes) rows = rows.map((r) => [...r].map((ch, i) => (ch === 'n' || ch === 'j' ? (i % 2 ? 'n' : 'j') : ch)).join('')); // officials
+    if (kit.stripe) rows = rows.map((r) => r.replace('hhhhHh', 'ccchHh'));
     const right = renderMap(rows, pal);
     const left = document.createElement('canvas');
     left.width = right.width; left.height = right.height;
