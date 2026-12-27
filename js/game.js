@@ -2007,9 +2007,10 @@ const Game = (() => {
     if (routeOver(e)) scrambleDrill(e, dt); else runRoute(e, dt);
     keepIn(e);
   }
-  // Scramble drill: his route is over and the quarterback still has the ball, or the quarterback leaves the pocket, or
-  // the play has simply gone on too long. Then he stops running his route and works to get open.
-  const DRILL = 0.5, LONG = 4.2;
+  // Scramble drill: he has finished his route, kept going the same way for a second, and the quarterback still has the
+  // ball. Then he works to get open. He only breaks off early when the quarterback has clearly left the pocket and the
+  // rest of his route doesn't lead to that side.
+  const DRILL = 1, LONG = 6.5, NEAR = 5;
   function routeOver(e) {
     const q = S.qb;
     if (S.play.type !== 'pass' || S.carrier || !q) return false;
@@ -2018,10 +2019,14 @@ const Game = (() => {
     const n = e.wps.length, end = e.wps[n - 1], prev = n > 1 ? e.wps[n - 2] : e.from || e;
     const l = Math.hypot(end.x - prev.x, end.y - prev.y) || 1;
     const past = ((e.x - end.x) * (end.x - prev.x) + (e.y - end.y) * (end.y - prev.y)) / l; // how far beyond the end of the drawn route
-    const wall = e.x > 108 || ((e.y < 2 || e.y > FW - 2) && e.ri >= n - 1); // no field left to run his route in
+    const across = (end.y - prev.y) / l; // how much of the last leg goes sideways, and which way
+    const edge = across < 0 ? e.y < NEAR : across > 0 && e.y > FW - NEAR;
+    const wall = e.x > 107 || (!e.stopEnd && e.ri >= n - 1 && Math.abs(across) > 0.4 && edge); // no field left to run his route in
     if (e.doneT === undefined && e.ri >= n - 1 && (past > -0.8 || wall)) e.doneT = S.t;
-    const out = Math.abs(q.y - C) > 7 && S.t > 1.8;
-    if (!(out || S.t > LONG || (e.doneT !== undefined && S.t - e.doneT > (wall ? 0.15 : e.stopEnd ? 1 : DRILL)))) return false;
+    if (Math.abs(q.y - C) <= 7) e.outT = undefined; else if (e.outT === undefined) e.outT = S.t;
+    const out = e.outT !== undefined && S.t - e.outT > 0.6 && S.t > 2.6 && !(Math.abs(across) > 0.4 && across * (q.y - C) > 0);
+    if (!(out || S.t > LONG || (e.doneT !== undefined && S.t - e.doneT > (wall ? 0.1 : e.stopEnd ? 1.2 : DRILL)))) return false;
+    e.way = e.stopEnd || Math.abs(across) < 0.4 ? 0 : Math.sign(across); // a man running across the field keeps going across it
     // short men go deep, deep men come back short
     const room = 108 - S.los, deep = Math.min(24, room), low = Math.min(8, room * 0.35);
     e.depth = e.x - S.los < Math.min(13, (deep + low) / 2) ? deep : low;
@@ -2031,6 +2036,14 @@ const Game = (() => {
   // Once he is there he keeps moving around to stay open.
   function scrambleDrill(e, dt) {
     const q = S.qb;
+    if (e.way) {
+      const away = Math.abs(q.y - C) > 7 && (q.y - C) * e.way < 0; // the quarterback went the other way
+      if (away || (e.way < 0 ? e.y < NEAR : e.y > FW - NEAR)) e.way = 0;
+      else { // same direction at full speed, drifting up or back toward his new depth
+        moveToward(e, e.x + U.clamp((S.los + e.depth - e.x) * 0.3, -2, 2), e.y + e.way * 6, e.sp, dt, 34);
+        return;
+      }
+    }
     if (!e.spot || S.t > e.spotT || Math.hypot(e.spot.x - e.x, e.spot.y - e.y) < 0.6) {
       const lead = U.clamp(q.y + (q.vy || 0) * 1.2, 5, FW - 5);
       let best = null, bs = -1e9;
