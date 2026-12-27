@@ -340,15 +340,17 @@ const Sprites = (() => {
     '..hhhhhhh...m.',
     '...hhh.hh.....',
   ];
+  // a checkered stripe, two rows high, for a team with `check`
+  const CHECKED = HELMET.map((r, i) => (i === 4 ? 'chchchchchchhh' : i === 5 ? 'hchchchchchchh' : r));
   function teamLogoURL(tid) {
     const t = League.team(tid);
     if (logoCache[tid + t.c1]) return logoCache[tid + t.c1];
     const pal = { h: t.c1, H: U.shade(t.c1, 0.45), c: t.c2, m: '#d0d0d0' };
-    return (logoCache[tid + t.c1] = renderMap(HELMET, pal, '#101010').toDataURL());
+    return (logoCache[tid + t.c1] = renderMap(t.check ? CHECKED : HELMET, pal, '#101010').toDataURL());
   }
   function teamLogoCanvas(t) {
     const pal = { h: t.c1, H: U.shade(t.c1, 0.45), c: t.c2, m: '#d0d0d0' };
-    return renderMap(HELMET, pal, '#101010');
+    return renderMap(t.check ? CHECKED : HELMET, pal, '#101010');
   }
 
   return { drawText, drawTiny, textWidth, playerSprite, portraitURL, iconURL, teamLogoURL, teamLogoCanvas, renderMap, SKIN };

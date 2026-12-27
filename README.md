@@ -12,14 +12,20 @@ python -m http.server 8765 --bind 127.0.0.1
 ```
 
 ## The league
-- **WFC:** Rebels, Admirals, Storm, Force, Warriors, Megalodons, Scorpions, Volcanoes
-- **EFC:** Vipers, Spartans, Royals, Pharaohs, Knights, Dragons, Mammoths, Sentinels
-- 10, 12, 14 or 16-game seasons (chosen at the start or under Settings). Each team plays every conference rival once and the rest against the other conference. A 16-game season covers all 15 other teams plus one rematch.
-- Playoffs: the top 4 teams in each conference get in. #1 hosts #4 and #2 hosts #3, then come the conference championships and the **Overdrive Bowl**.
-- Leagues started before the expansion keep their 12 teams, with the old schedule and 3 playoff teams per conference.
+- 32 teams, built like the NFL: two conferences with four divisions of four.
+
+| | East | North | South | West |
+|---|---|---|---|---|
+| **WFC** | Marshals, Minotaurs, Glaciers, Twisters | Storm, Force, Warriors, Sasquatch | Rebels, Scorpions, Matadors, Meteors | Megalodons, Admirals, Volcanoes, Sabertooths |
+| **EFC** | Dragons, Knights, Sentinels, Mammoths | Spartans, Vultures, Rhinos, Timberjacks | Vipers, Royals, Firebirds, Crocodiles | Pharaohs, Griffins, Outlaws, Jackals |
+
+- 10, 12, 14, 16 or 17-game seasons (chosen at the start or under Settings). Every length has six division games and four against another division of the conference. 12 games add two against the other conference, 14 add four, and 16 and 17 also add teams that finished in the same place last year. The opposing divisions rotate every year, and the season ends with a division game. The 16 and 17-game seasons have a bye between weeks 5 and 12.
+- Playoffs: four division winners and three wild cards per conference. #1 has a bye. Wild Card, Divisional Round, Conference Championships, then the **Overdrive Bowl**. Ties are broken the NFL's way (`breakTie` in `js/league.js`).
+- Trade deadline: halfway through the season. Trades open again before the draft.
+- Leagues started with 12 or 16 teams keep their teams, schedule and playoffs.
 - After the Overdrive Bowl comes the **Pro Bowl**: a real game between the WFC and EFC All-Stars. You can play it (you coach your conference's team) or sim it. Players wear their conference's uniform with their own team's helmet. Every player on the winning side gets a **Pro Bowl ring**. Pro Bowl stats show in the box score but don't count toward season totals.
 - Awards: **MVP, OPOTY, DPOTY, ROTY, OROTY, DROTY**, Bowl MVP, Pro Bowl MVP, **All-Pro 1st and 2nd teams** (full starting lineups) and Pro Bowl selections. Each award has its own icon on player cards. Championship rings (gold) and Pro Bowl rings (silver) are shown separately.
-- Trades: swap players and draft picks (the next three drafts) with any team, on the TRADES page. Open except from the playoffs through the Pro Bowl, or while one of your games is unfinished. The other team's answer depends only on the values in the offer (`evalTrade` in `js/league.js`), shown as a bar; there is no luck in it.
+- Trades: swap players and draft picks (the next three drafts) with any team, on the TRADES page. Open except from the trade deadline through the Pro Bowl, or while one of your games is unfinished. The other team's answer depends only on the values in the offer (`evalTrade` in `js/league.js`), shown as a bar; there is no luck in it.
 - Trade offers: other teams ask for a player who fills one of their needs, or for your pick during the draft. Offers show on HOME, TRADES and in the draft room, last two weeks, and are always ones the team would accept.
 - Computer teams also trade with each other (season, draft and offseason) when both sides see the deal as fair. The TRADES page lists every deal.
 - Onside kicks: offered when you kick off while behind in the second half; computer teams try them late. The ball must go 10 yards, and whoever gets to it first and holds on has it.
@@ -81,7 +87,7 @@ Players also have a **Stamina** rating. Sprinting drains energy, and tired playe
 - `js/sprites.js`: the pixel art (font, player sprites, portraits, icons)
 - `js/ui.js`: menus, lineups, player cards, leaderboards, awards, Pro Bowl
 
-There are five save slots (**ALL SAVES** on the title screen). A new or imported franchise always goes into an empty slot, so it never replaces another one. **COPY** makes a backup inside the game and **EXPORT** saves one to a file. Saves are stored in the browser's localStorage.
+There are five save slots (**ALL SAVES** on the title screen). A new or imported franchise always goes into an empty slot, so it never replaces another one. **COPY** makes a backup inside the game and **EXPORT** saves one to a file. Saves are stored in the browser's localStorage. A league too big to fit there as plain text is stored compressed.
 
 ## Phone and web version
 

@@ -5,7 +5,7 @@ const UI = (() => {
   const $app = () => document.getElementById('app');
   const $modal = () => document.getElementById('modal');
   let tab = 'home';
-  let pickTeam = 0, newLen = 16;
+  let pickTeam = 0, newLen = 17;
   const st = {
     teamView: null, teamSub: 'lineup', depthEdit: false, cutMode: false, depthSel: null,
     lead: { cat: 'py', season: null, scope: 'ALL', po: false, active: false, limit: 50 },
@@ -275,7 +275,7 @@ const UI = (() => {
         <div class="tc">${esc(t.city)}</div>
       </div>`;
     const conf = (c) => `<h2>${DATA.conferences[c].name.toUpperCase()} (${c})</h2>
-      <div class="team-grid">${DATA.teams.map((t, i) => (t.conf === c ? card(t, i) : '')).join('')}</div>`;
+      ${DATA.divisions.map((d) => `<h3 class="div-h">${c} ${d.toUpperCase()}</h3><div class="team-grid">${DATA.teams.map((t, i) => (t.conf === c && t.div === d ? card(t, i) : '')).join('')}</div>`).join('')}`;
     $app().innerHTML = `
       <div class="content">
         <div class="panel"><h2>NEW FRANCHISE</h2>
@@ -315,7 +315,7 @@ const UI = (() => {
       <div class="hub-head" style="background:${t.c1}; border-bottom:6px solid ${t.c2}; ${inkOn(t.c1)}">
         ${logo(L.user, '')}
         <div><div class="hn">${esc(t.city.toUpperCase())} ${esc(t.name.toUpperCase())}</div>
-          <div class="hs">${esc(L.coach.name)} · ${L.phase === 'regular' || L.phase === 'playoffs' ? recStr(rec) : 'Career ' + L.coach.w + '-' + L.coach.l + (L.coach.t ? '-' + L.coach.t : '')} · ${t.conf}</div></div>
+          <div class="hs">${esc(L.coach.name)} · ${L.phase === 'regular' || L.phase === 'playoffs' ? recStr(rec) : 'Career ' + L.coach.w + '-' + L.coach.l + (L.coach.t ? '-' + L.coach.t : '')} · ${t.conf}${t.div ? ' ' + t.div : ''}</div></div>
         <div class="spacer"></div>
         <div class="yr">${phaseLabel()}</div>
       </div>
@@ -361,10 +361,15 @@ const UI = (() => {
       </div>`;
     } else if (L.phase === 'playoffs') {
       const alive = League.currentGames().some((x) => x.h === L.user || x.a === L.user);
-      const bye = L.po.round === 0 && L.po.seeds.WFC.length === 3 && (L.po.seeds.WFC[0] === L.user || L.po.seeds.EFC[0] === L.user);
+      const bye = L.po.round === 0 && L.po.seeds.WFC.length % 2 === 1 && (L.po.seeds.WFC[0] === L.user || L.po.seeds.EFC[0] === L.user);
       main = `<div class="panel center"><h2>${esc(L.po.names[L.po.round].toUpperCase())}</h2>
         <p>${bye ? 'Your team earned a first-round BYE as the #1 seed! Watch the Wild Card round.' : alive ? '' : 'Your season is over. Sim the rest of the playoffs to crown a champion.'}</p>
         <button class="btn go big" data-act="simround">SIM ${esc(L.po.names[L.po.round].toUpperCase())}</button></div>`;
+    } else if (L.phase === 'regular') {
+      main = `<div class="panel center"><h2>WEEK ${L.week + 1} — BYE WEEK</h2>
+        <p>Your team has the week off. Injured players still get a week closer to coming back.</p>
+        <button class="btn go big" data-act="simround">SIM WEEK ${L.week + 1}</button>
+        <br><button class="btn alt sm" data-act="simseason">SIM TO END OF REGULAR SEASON</button></div>`;
     }
     let results = '';
     const prev = L.phase === 'regular' ? L.schedule[L.week - 1] : (L.po && L.po.rounds[L.po.round - 1]) || (L.phase === 'playoffs' ? L.schedule[League.WEEKS - 1] : null);
@@ -381,9 +386,9 @@ const UI = (() => {
     }
     const out = [L.user, g ? (g.h === L.user ? g.a : g.h) : null].filter(has).map((tid) => [tid, League.roster(tid).filter((p) => p.inj).sort((a, b) => b.ovr - a.ovr)]).filter((x) => x[1].length);
     if (out.length) lastHTML += `<div class="panel"><h2>INJURIES</h2>${out.map(([tid, men]) => `<p>${logo(tid)}${men.map((p) => `${p.pos} ${plink(p, 1)} <small>${esc(p.inj.n)}, ${p.inj.w} wk</small>`).join(' · ')}</p>`).join('')}</div>`;
-    const conf = T(L.user).conf;
-    const cs = League.confStandings(conf);
-    const ministand = `<div class="panel"><h2>${conf} STANDINGS</h2><table class="tbl"><tr><th>#</th><th>TEAM</th><th class="num">W-L-T</th><th class="num">PF</th><th class="num">PA</th></tr>
+    const conf = T(L.user).conf, my = T(L.user).div;
+    const cs = my ? League.divStandings(conf).divs[my] : League.confStandings(conf);
+    const ministand = `<div class="panel"><h2>${conf} ${my ? my.toUpperCase() : 'STANDINGS'}</h2><table class="tbl"><tr><th>#</th><th>TEAM</th><th class="num">W-L-T</th><th class="num">PF</th><th class="num">PA</th></tr>
       ${cs.map((r, i) => `<tr class="${r.id === L.user ? 'me' : ''}"><td>${i + 1}</td><td>${logo(r.id)}${tlink(r.id)}</td><td class="num">${recStr(r)}</td><td class="num">${r.pf}</td><td class="num">${r.pa}</td></tr>`).join('')}</table></div>`;
     return `${main}${offersPanel()}${leadersMini()}<div class="row"><div class="col">${lastHTML}${results}${newsPanel()}</div><div class="col" style="flex:0 1 420px">${ministand}</div></div>`;
   }
@@ -593,12 +598,12 @@ const UI = (() => {
     else if (st.teamSub === 'needs') body = needsPage(tid);
     else if (st.teamSub === 'list') body = rosterTable(tid, isUser);
     else body = depthChart(tid, isUser);
-    const titles = t.hist.filter((h) => h.res.includes('Champion')).map((h) => h.y);
+    const titles = t.hist.filter((h) => /Champion$/.test(h.res)).map((h) => h.y);
     return `<div class="panel" style="background:${t.c1};${inkOn(t.c1)}">
         <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap">
           <img class="px" src="${Sprites.teamLogoURL(tid)}" style="width:96px">
           <div style="flex:1"><div class="pix" style="font-size:18px;text-shadow:2px 2px 0 #000">${esc(t.city.toUpperCase())} ${esc(t.name.toUpperCase())}</div>
-            <div style="font-size:22px">${DATA.conferences[t.conf].name} · ${recStr(rec)} · OVR ${r.ovr} (OFF ${r.off} / DEF ${r.def})</div>
+            <div style="font-size:22px">${DATA.conferences[t.conf].name} · ${t.div ? t.div + ' · ' : ''}${recStr(rec)} · OVR ${r.ovr} (OFF ${r.off} / DEF ${r.def})</div>
             <div>${titles.map((y) => `<img class="px" src="${Sprites.iconURL('trophy')}" style="width:22px;vertical-align:middle" title="${y}"> ${y}`).join(' &nbsp; ') || ''}</div></div>
           ${!isUser ? `<button class="btn" data-act="tradewith" data-tid="${tid}">TRADE WITH THEM</button> <button class="btn alt" data-act="teamsback">◀ ALL TEAMS</button>` : ''}
         </div></div>
@@ -664,7 +669,7 @@ const UI = (() => {
     const t = T(tid);
     if (!t.hist.length) return '<p class="muted">No completed seasons yet.</p>';
     return `<table class="tbl"><tr><th>YEAR</th><th class="num">W-L-T</th><th class="num">PF</th><th class="num">PA</th><th>RESULT</th></tr>
-      ${t.hist.slice().reverse().map((h) => `<tr><td>${h.y}</td><td class="num">${recStr(h)}</td><td class="num">${h.pf}</td><td class="num">${h.pa}</td><td class="${h.res.includes('Champion') ? 'gold' : ''}">${h.res}</td></tr>`).join('')}</table>`;
+      ${t.hist.slice().reverse().map((h) => `<tr><td>${h.y}</td><td class="num">${recStr(h)}</td><td class="num">${h.pf}</td><td class="num">${h.pa}</td><td class="${/Champion$/.test(h.res) ? 'gold' : ''}">${h.res}${h.pl === 1 ? ` <small class="gold">${T(tid).conf} ${T(tid).div} winner</small>` : ''}</td></tr>`).join('')}</table>`;
   }
 
   function franchiseLeaders(tid) {
@@ -686,7 +691,7 @@ const UI = (() => {
     const card = (t) => `<div class="team-card" data-team="${t.id}" style="background:${t.c1};${inkOn(t.c1)}">
         <img class="px" src="${Sprites.teamLogoURL(t.id)}"><div class="tn">${esc(t.name.toUpperCase())}</div>
         <div class="tc">${esc(t.city)} · ${recStr(rec[t.id])}</div><div class="tc">OVR ${League.teamRating(t.id).ovr}</div></div>`;
-    return ['WFC', 'EFC'].map((c) => `<div class="panel"><h2>${DATA.conferences[c].name.toUpperCase()}</h2><div class="team-grid">${L.teams.filter((t) => t.conf === c).map(card).join('')}</div></div>`).join('');
+    return ['WFC', 'EFC'].map((c) => `<div class="panel"><h2>${DATA.conferences[c].name.toUpperCase()}</h2>${(League.hasDivs() ? DATA.divisions : [null]).map((d) => `${d ? `<h3 class="div-h">${c} ${d.toUpperCase()}</h3>` : ''}<div class="team-grid">${L.teams.filter((t) => t.conf === c && (!d || t.div === d)).map(card).join('')}</div>`).join('')}</div>`).join('');
   }
 
   // ================================================================ standings / schedule
@@ -701,20 +706,38 @@ const UI = (() => {
           <td class="num">${r.cw}-${r.cl}${r.ct ? '-' + r.ct : ''}</td><td class="num">${r.pf}</td><td class="num">${r.pa}</td><td class="num ${r.pf - r.pa > 0 ? 'good' : r.pf - r.pa < 0 ? 'bad' : ''}">${r.pf - r.pa > 0 ? '+' : ''}${r.pf - r.pa}</td><td class="num">${r.strk}</td></tr>`).join('')}
         </table></div><p class="muted">Top ${League.poTeams()} in each conference make the playoffs. ${League.poTeams() === 4 ? '#1 hosts #4 and #2 hosts #3.' : 'The #1 seed gets a bye to the conference championship.'}</p></div>`;
     };
+    // 32 teams: a table for each division, then the conference in playoff order
+    const seedRow = (r, i) => `<tr class="${r.id === L.user ? 'me' : ''}${i === League.poTeams() ? ' cutline' : ''}"><td>${i < League.poTeams() ? `<span class="tag ${i === 0 ? 'gold' : 'grn'}">${i + 1}</span>` : i + 1}</td><td>${logo(r.id)}${tlink(r.id)}</td>
+      <td class="num">${recStr(r)}</td><td class="num">${r.cw}-${r.cl}${r.ct ? '-' + r.ct : ''}</td><td><small class="muted">${r.first ? '1st ' + T(r.id).div : i < League.poTeams() ? 'Wild card' : ''}</small></td></tr>`;
+    const divs = (conf) => {
+      const ds = League.divStandings(conf);
+      return `<div class="panel"><h2>${DATA.conferences[conf].name.toUpperCase()}</h2>${DATA.divisions.map((d) => `<div class="scroll-x"><table class="tbl div-t">
+        <tr><th>${conf} ${d.toUpperCase()}</th><th class="num">W</th><th class="num">L</th><th class="num">T</th><th class="num">PCT</th><th class="num">DIV</th><th class="num">CONF</th><th class="num">PF</th><th class="num">PA</th><th class="num">STRK</th></tr>
+        ${ds.divs[d].map((r) => `<tr class="${r.id === L.user ? 'me' : ''}"><td>${logo(r.id)}${tlink(r.id)}</td><td class="num">${r.w}</td><td class="num">${r.l}</td><td class="num">${r.t}</td><td class="num">${r.pct.toFixed(3).replace(/^0/, '')}</td>
+          <td class="num">${r.dw}-${r.dl}${r.dt ? '-' + r.dt : ''}</td><td class="num">${r.cw}-${r.cl}${r.ct ? '-' + r.ct : ''}</td><td class="num">${r.pf}</td><td class="num">${r.pa}</td><td class="num">${r.strk}</td></tr>`).join('')}</table></div>`).join('')}</div>
+        <div class="panel"><h2>${conf} PLAYOFF PICTURE</h2><div class="scroll-x"><table class="tbl"><tr><th>SEED</th><th>TEAM</th><th class="num">W-L-T</th><th class="num">CONF</th><th></th></tr>${ds.seeds.map(seedRow).join('')}</table></div>
+        <p class="muted">The four division winners and three wild cards make the playoffs. #1 gets a bye. Ties are broken by head-to-head, division and conference records, common opponents, strength of victory, then points.</p></div>`;
+    };
     let bracket = '';
     if (L.po) {
       bracket = `<div class="panel"><h2>${L.year} PLAYOFFS</h2><div class="bracket">${L.po.rounds.map((rd, i) => `<div class="rd"><h3>${L.po.names[i].toUpperCase()}</h3>${rd.map(resChip).join('')}</div>`).join('')}
         ${L.pb && L.pb.game && L.pb.game.done ? `<div class="rd"><h3>PRO BOWL</h3>${resChip(L.pb.game)}</div>` : ''}</div></div>`;
     }
-    return bracket + `<div class="row"><div class="col">${tbl('WFC')}</div><div class="col">${tbl('EFC')}</div></div>`;
+    const show = League.hasDivs() ? divs : tbl;
+    return bracket + `<div class="row"><div class="col">${show('WFC')}</div><div class="col">${show('EFC')}</div></div>`;
   }
 
+  function offWeek(wk) {
+    const L = LS(), busy = new Set((L.schedule[wk] || []).flatMap((g) => [g.h, g.a])), off = L.teams.filter((t) => !busy.has(t.id));
+    return off.length ? `<p class="muted">Bye: ${off.map((t) => logo(t.id) + tlink(t.id)).join(' ')}</p>` : '';
+  }
   function schedule() {
     const L = LS();
     const mine = [];
-    L.schedule.forEach((wk, i) => wk.forEach((g) => { if (g.h === L.user || g.a === L.user) mine.push({ g, label: 'WEEK ' + (i + 1) }); }));
+    L.schedule.forEach((wk, i) => { const g = wk.find((x) => x.h === L.user || x.a === L.user); mine.push({ g, label: 'WEEK ' + (i + 1) }); });
     if (L.po) L.po.rounds.forEach((rd) => rd.forEach((g) => { if (g.h === L.user || g.a === L.user) mine.push({ g, label: (g.label || '').toUpperCase() }); }));
     const rows = mine.map(({ g, label }) => {
+      if (!g) return `<tr><td>${label}</td><td class="muted">BYE</td><td></td></tr>`;
       const home = g.h === L.user, opp = home ? g.a : g.h;
       let res = '<span class="muted">—</span>';
       if (g.done) {
@@ -728,7 +751,7 @@ const UI = (() => {
     return `<div class="row"><div class="col"><div class="panel"><h2>${esc(T(L.user).name.toUpperCase())} ${L.year} SCHEDULE</h2>
         <table class="tbl"><tr><th>WEEK</th><th>OPPONENT</th><th>RESULT</th></tr>${rows}</table></div></div>
       <div class="col"><div class="panel"><h2>LEAGUE SCOREBOARD</h2><div class="filters"><select data-change="schedWeek">${opts}</select></div>
-        <div class="res-list">${(L.schedule[wk] || []).map(resChip).join('')}</div></div></div></div>`;
+        <div class="res-list">${(L.schedule[wk] || []).map(resChip).join('')}</div>${offWeek(wk)}</div></div></div>`;
   }
 
   // ================================================================ leaderboards
@@ -881,7 +904,7 @@ const UI = (() => {
         <div class="filters"><label>Trade with <select data-change="trTeam">${L.teams.filter((t) => t.id !== L.user).map((t) => `<option value="${t.id}" ${t.id === tr.tid ? 'selected' : ''}>${esc(t.city + ' ' + t.name)}</option>`).join('')}</select></label>
           ${logo(tr.tid)}<span class="muted">OVR ${League.teamRating(tr.tid).ovr}${needs.length ? ` · Looking for help at <b class="gold">${needs.join(', ')}</b>` : ''}</span></div>
         ${needsLine()}
-        ${closed ? `<p class="bad">${esc(closed)}</p>` : ''}
+        ${closed ? `<p class="bad">${esc(closed)}</p>` : L.phase === 'regular' && League.hasDivs() ? `<p class="muted">The trade deadline is after week ${League.DEADLINE}.</p>` : ''}
         <div class="tr-deal">${box('give', 'YOU GIVE', L.user, tr.give)}${box('get', 'YOU GET', tr.tid, tr.get)}</div>${tr.give.length || tr.get.length ? impactHTML(tr.give, tr.get) : ''}${mood}
         ${tr.msg ? `<p class="center gold">${esc(tr.msg)}</p>` : problem && tr.give.length && tr.get.length && !closed ? `<p class="center bad">${esc(problem)}</p>` : ''}
         <div class="center"><button class="btn go big" data-act="trdo" ${problem || !e2 || !e2.ok ? 'disabled' : ''}>MAKE THE TRADE</button>
@@ -910,8 +933,8 @@ const UI = (() => {
     return `<div class="panel"><h2>SETTINGS</h2>
       <p><label>Quarter length: <select data-change="qlen">${[1, 2, 3, 4, 5, 6, 8, 10, 12, 15].map((m) => opt(m, s.qlen || 2, m + (m === 1 ? ' minute' : ' minutes'))).join('')}</select></label>
         <br><small>Applies to every game in the league (simulated and played) so stats stay comparable.</small></p>
-      <p><label>Season length: <select data-change="season">${League.SEASON_LENGTHS.map((n) => opt(n, s.season || 16, n + ' games')).join('')}</select></label>
-        <br><small>${League.seasonStarted() ? `This season stays at ${League.WEEKS} games. A change starts with the next season.` : 'No games have been played yet, so a change makes a new schedule for this season right away.'}</small></p>
+      <p><label>Season length: <select data-change="season">${League.LENGTHS.map((n) => opt(n, s.season || 16, n + ' games')).join('')}</select></label>
+        <br><small>${League.seasonStarted() ? `This season stays at ${League.GAMES} games. A change starts with the next season.` : 'No games have been played yet, so a change makes a new schedule for this season right away.'}</small></p>
       <p><label>Difficulty: <select data-change="diff">${opt('easy', s.diff, 'Easy')}${opt('normal', s.diff, 'Normal')}${opt('hard', s.diff, 'Hard')}</select></label></p>
       <p><label>Game speed: <select data-change="gameSpeed">${opt('slow', s.gameSpeed, 'Slow')}${opt('normal', s.gameSpeed || 'normal', 'Normal')}${opt('fast', s.gameSpeed, 'Fast')}</select></label>
         <br><small>How fast plays unfold on the field. The pace stays steady through the whole play.</small></p>
@@ -1195,7 +1218,7 @@ const UI = (() => {
       const n = +el.dataset.n;
       Dialog.ask(`Delete save ${n} (${Slots.label(Slots.info(n))}) forever, on every device? This cannot be undone.`, () => { League.wipe(n); savesScreen(); }, 'DELETE', 'warn');
     },
-    newgame: () => { if (!Slots.empty()) return noRoom(); pickTeam = U.randInt(0, DATA.teams.length - 1); newLen = 16; newGameScreen(); },
+    newgame: () => { if (!Slots.empty()) return noRoom(); pickTeam = U.randInt(0, DATA.teams.length - 1); newLen = 17; newGameScreen(); },
     pickteam: (el) => { pickTeam = +el.dataset.i; const name = document.getElementById('coachName').value; newLen = +document.getElementById('seasonLen').value; newGameScreen(); document.getElementById('coachName').value = name; },
     startleague: () => {
       const name = (document.getElementById('coachName').value || 'Coach').trim(), len = +document.getElementById('seasonLen').value;

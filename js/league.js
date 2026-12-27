@@ -2,8 +2,13 @@
 'use strict';
 
 const League = (() => {
-  const SEASON_LENGTHS = [10, 12, 14, 16];
+  const SEASON_LENGTHS = [10, 12, 14, 16, 17];
   const weeksNow = () => (L && L.schedule.length) || 16; // the season being played keeps the length it started with
+  // Leagues of 32 have eight divisions and follow the NFL's rules. Leagues started with 12 or 16 teams keep theirs.
+  const hasDivs = () => !!(L && L.teams[0].div);
+  const lengths = () => (L && !hasDivs() ? SEASON_LENGTHS.slice(0, 4) : SEASON_LENGTHS); // 17 games need divisions
+  const seasonLen = () => (lengths().includes(L.settings.season) ? L.settings.season : hasDivs() ? 17 : 16);
+  const gamesNow = () => (L.schedule.length ? Math.round(L.schedule.reduce((n, wk) => n + wk.length, 0) * 2 / L.teams.length) : 16); // per team; byes don't count
   let L = null;
 
   // ---------------------------------------------------------------- stats helpers
@@ -318,7 +323,7 @@ const League = (() => {
   // ---------------------------------------------------------------- new league
   function newLeague(userTeamId, coachName, season) {
     L = {
-      v: 2, schedV: 2, created: Date.now(), settings: { qlen: 2, qlenV: 3, diff: 'normal', defense: 'play', passV: 1, season: SEASON_LENGTHS.includes(season) ? season : 16 }, pb: null, pbHist: [],
+      v: 2, schedV: 2, created: Date.now(), settings: { qlen: 2, qlenV: 3, diff: 'normal', defense: 'play', passV: 1, season: SEASON_LENGTHS.includes(season) ? season : 17 }, pb: null, pbHist: [],
       user: userTeamId, coach: { name: coachName || 'Coach', w: 0, l: 0, t: 0, pw: 0, pl: 0, titles: [] },
       year: DATA.startYear, phase: 'regular', week: 0,
       teams: DATA.teams.map((t, i) => ({ id: i, ...t, hist: [] })),
@@ -326,6 +331,8 @@ const League = (() => {
       schedule: [], po: null, champs: [], awards: {}, news: [], draft: null, draftClass: [], depthOverride: {},
       lastResult: null,
     };
+    // nobody has finished anywhere yet, so the first year's order in each division is drawn
+    U.shuffle(L.teams.slice()).forEach((t, i, all) => { if (t.div) t.place = 1 + all.slice(0, i).filter((o) => o.conf === t.conf && o.div === t.div).length; });
     for (const t of L.teams) {
       const strength = U.gauss(0, 2.5);
       for (const pos of DATA.posOrder) {
@@ -346,7 +353,7 @@ const League = (() => {
       }
     }
     // a few free agents to sign
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < L.teams.length * 2.5; i++) {
       const pos = U.pick(DATA.posOrder);
       const age = U.randInt(23, 31);
       const q = Math.round(U.clamp(U.gauss(55, 5), 42, 68));
@@ -388,7 +395,13 @@ const League = (() => {
   // Leagues with 8 teams in a conference: every rival once, then the other conference; in 16 games that is all 15 other
   // teams plus one rematch with a rival. Older leagues with 6 play every rival twice (home and away) in 12 games or more.
   function genSchedule() {
-    const N = SEASON_LENGTHS.includes(L.settings.season) ? L.settings.season : 16;
+    const N = seasonLen(), toGames = (wk, w) => wk.map(([h, a]) => ({ id: L.nextGid++, w, h, a, hs: 0, as: 0, done: false }));
+    if (hasDivs()) {
+      // some draws leave a team with a long run of home or away games: draw again, and keep the best
+      let best = null, bl = 99;
+      for (let i = 0; i < 5 && bl > 4; i++) { const wks = divSchedule(N), l = longestRun(wks); if (l < bl) { bl = l; best = wks; } }
+      return best.map(toGames);
+    }
     const W = U.shuffle(L.teams.filter((t) => t.conf === 'WFC').map((t) => t.id));
     const E = U.shuffle(L.teams.filter((t) => t.conf === 'EFC').map((t) => t.id));
     const n = W.length, twice = n < 8 && N >= 12;
@@ -401,7 +414,60 @@ const League = (() => {
       evenHomes(rounds, rounds.length / 2);
       if (again) rounds.push(again, back(again));
     }
-    return spread(rounds, 0, Math.random).map((wk, w) => wk.map(([h, a]) => ({ id: L.nextGid++, w, h, a, hs: 0, as: 0, done: false })));
+    return spread(rounds, 0, Math.random).map(toGames);
+  }
+  function longestRun(weeks) {
+    const run = {};
+    let max = 0;
+    for (const wk of weeks) for (const g of wk) g.forEach((t, side) => { run[t] = run[t] && run[t][0] === side ? [side, run[t][1] + 1] : [side, 1]; max = Math.max(max, run[t][1]); });
+    return max;
+  }
+  // 32 teams, the NFL's way. Everyone plays his division twice and one other division of his conference (a different one
+  // each year). Longer seasons add a division of the other conference and the teams that finished in the same place last
+  // year. Every step below is a full week of 16 games, so home and away come out even (9 and 8 in a 17-game season).
+  function divSchedule(N) {
+    const y = L.year - DATA.startYear, rounds = [], back = (rd) => rd.map(([a, b]) => [b, a]);
+    const D = ['WFC', 'EFC'].map((c) => DATA.divisions.map((d) => L.teams.filter((t) => t.conf === c && t.div === d).sort((a, b) => a.place - b.place).map((t) => t.id)));
+    const all = [...D[0], ...D[1]], rr = all.map((d) => roundRobin(U.shuffle(d.slice())));
+    for (let r = 0; r < 3; r++) { const rd = rr.flatMap((x) => x[r]); rounds.push(rd, back(rd)); }
+    const last = rounds.length - 1;
+    // division a against division b: four weeks, two at home and two away
+    const meet = (pairs, weeks, flip) => {
+      for (let r = 0; r < weeks; r++) rounds.push(pairs.flatMap(([a, b]) => a.map((t, i) => ((r + flip) % 2 ? [b[(i + r) % 4], t] : [t, b[(i + r) % 4]]))));
+    };
+    const PAIRS = [[0, 1, 2, 3], [0, 2, 1, 3], [0, 3, 1, 2]][y % 3], other = (i, k) => D[1][(i + y + k) % 4];
+    meet(D.flatMap((c) => [[c[PAIRS[0]], c[PAIRS[1]]], [c[PAIRS[2]], c[PAIRS[3]]]]), 4, Math.floor(y / 3) % 2);
+    if (N >= 12) meet(D[0].map((d, i) => [d, other(i, 0)]), N === 12 ? 2 : 4, Math.floor(y / 4) % 2);
+    if (N >= 16) {
+      const same = (a, b) => a.map((t, i) => [t, b[i]]), [A, B, C2, D2] = PAIRS;
+      rounds.push(D.flatMap((c) => [...same(c[A], c[C2]), ...same(c[B], c[D2])]), D.flatMap((c) => [...same(c[D2], c[A]), ...same(c[C2], c[B])]));
+    }
+    if (N === 17) { const rd = D[0].flatMap((d, i) => d.map((t, k) => [t, other(i, 2)[k]])); rounds.push(y % 2 ? back(rd) : rd); }
+    // Byes in weeks 5 to 12, four teams a week: two games leave each of eight weeks and together they fill one new week.
+    const place = rounds.map((_, i) => (i === last ? 2 : 0)); // the season ends with division games
+    for (let t = 0; N >= 16 && t < 500 && rounds.length === N; t++) {
+      const from = U.shuffle([...rounds.keys()].filter((i) => i !== last)).slice(0, 8), used = new Set(), took = [];
+      let tries = 0;
+      const fill = (k) => {
+        if (k === 16) return true;
+        if (++tries > 300) return false; // a dead end: start again with other weeks
+        for (const g of U.shuffle(rounds[from[k >> 1]].slice())) {
+          if (used.has(g[0]) || used.has(g[1])) continue;
+          used.add(g[0]).add(g[1]); took.push(g);
+          if (fill(k + 1)) return true;
+          used.delete(g[0]); used.delete(g[1]); took.pop();
+        }
+        return false;
+      };
+      if (fill(0)) {
+        for (const i of from) { rounds[i] = rounds[i].filter((g) => !took.includes(g)); place[i] = 1; }
+        rounds.push(took); place.push(0);
+      }
+    }
+    // line the weeks up so each kind is where it belongs; spread() then only trades weeks of the same kind
+    const kind = (k) => U.shuffle([...rounds.keys()].filter((i) => place[i] === k)), full = kind(0), byes = kind(1);
+    const order = [...(byes.length ? full.splice(0, 4) : []), ...byes, ...full, last];
+    return spread(order.map((i) => rounds[i]), 0, Math.random, order.map((i) => place[i]));
   }
   // swap home and away until everyone has the same number of home games
   function evenHomes(rounds, want) {
@@ -414,28 +480,30 @@ const League = (() => {
   }
   // Put the weeks in the order that keeps rematches farthest apart and avoids long runs of home or away games.
   // The first `fixed` weeks stay where they are. A week is a list of [home, away].
-  function spread(weeks, fixed, rnd) {
+  // With `kind`, only weeks of the same kind trade places.
+  function spread(weeks, fixed, rnd, kind) {
     const n = weeks.length, pair = ([a, b]) => (a < b ? a * 100 + b : b * 100 + a);
     const score = (order) => {
       const last = {}, run = {};
-      let gap = 99, streak = 0;
+      let gap = 99, streak = 0, over = 0;
       order.forEach((k, w) => {
         for (const g of weeks[k]) {
           const id = pair(g);
           if (last[id] !== undefined && w >= fixed) gap = Math.min(gap, w - last[id]);
           last[id] = w;
-          g.forEach((t, side) => { const r = run[t]; run[t] = r && r.side === side ? { side, n: r.n + 1 } : { side, n: 1 }; if (w >= fixed) streak = Math.max(streak, run[t].n); });
+          g.forEach((t, side) => { const r = run[t]; run[t] = r && r.side === side ? { side, n: r.n + 1 } : { side, n: 1 }; if (w >= fixed) { streak = Math.max(streak, run[t].n); if (run[t].n > 3) over++; } });
         }
       });
-      return Math.min(gap, 5) * 10 - Math.max(0, streak - 3) * 6;
+      return Math.min(gap, 5) * 10 - Math.max(0, streak - 3) * 6 - (kind ? over * 2 : 0);
     };
     let best = null, bs = -1e9;
-    for (let t = 0; t < 12; t++) {
+    for (let t = 0; t < (kind ? 3 : 12); t++) {
       const ord = [...Array(n).keys()];
-      for (let i = n - 1; i > fixed; i--) { const j = fixed + Math.floor(rnd() * (i - fixed + 1)); [ord[i], ord[j]] = [ord[j], ord[i]]; }
+      for (let i = n - 1; i > fixed; i--) { const j = fixed + Math.floor(rnd() * (i - fixed + 1)); if (!kind || kind[ord[i]] === kind[ord[j]]) [ord[i], ord[j]] = [ord[j], ord[i]]; }
       let sc = score(ord);
-      for (let i = 0; i < 400 && n - fixed > 1; i++) {
+      for (let i = 0; i < (kind ? 900 : 400) && n - fixed > 1; i++) {
         const a = fixed + Math.floor(rnd() * (n - fixed)), b = fixed + Math.floor(rnd() * (n - fixed));
+        if (kind && (a === b || kind[ord[a]] !== kind[ord[b]])) continue;
         [ord[a], ord[b]] = [ord[b], ord[a]];
         const s2 = score(ord);
         if (s2 >= sc) sc = s2; else [ord[a], ord[b]] = [ord[b], ord[a]];
@@ -463,18 +531,19 @@ const League = (() => {
     if (!seasonStarted()) { L.schedule = genSchedule(); setLen(); }
     save();
   }
-  const setLen = () => { (L.lens = L.lens || {})[L.year] = L.schedule.length; };
+  const setLen = () => { (L.lens = L.lens || {})[L.year] = gamesNow(); };
 
   // ---------------------------------------------------------------- standings
   function standings(year) {
     const rec = {};
-    for (const t of L.teams) rec[t.id] = { id: t.id, w: 0, l: 0, t: 0, pf: 0, pa: 0, cw: 0, cl: 0, ct: 0, strk: '', last: [] };
+    for (const t of L.teams) rec[t.id] = { id: t.id, w: 0, l: 0, t: 0, pf: 0, pa: 0, cw: 0, cl: 0, ct: 0, dw: 0, dl: 0, dt: 0, strk: '', last: [] };
     if (year === undefined || year === L.year) {
       for (const wk of L.schedule) for (const g of wk) {
         if (!g.done) continue;
         const H = rec[g.h], A = rec[g.a];
         H.pf += g.hs; H.pa += g.as; A.pf += g.as; A.pa += g.hs;
-        const conf = L.teams[g.h].conf === L.teams[g.a].conf;
+        const conf = L.teams[g.h].conf === L.teams[g.a].conf, div = conf && !!L.teams[g.h].div && L.teams[g.h].div === L.teams[g.a].div;
+        if (div) { const d = g.hs - g.as; H[d > 0 ? 'dw' : d < 0 ? 'dl' : 'dt']++; A[d < 0 ? 'dw' : d > 0 ? 'dl' : 'dt']++; }
         if (g.hs > g.as) { H.w++; A.l++; if (conf) { H.cw++; A.cl++; } H.last.push('W'); A.last.push('L'); }
         else if (g.hs < g.as) { A.w++; H.l++; if (conf) { A.cw++; H.cl++; } H.last.push('L'); A.last.push('W'); }
         else { H.t++; A.t++; if (conf) { H.ct++; A.ct++; } H.last.push('T'); A.last.push('T'); }
@@ -490,7 +559,68 @@ const League = (() => {
     }
     return rec;
   }
+  // ---- NFL tiebreakers. Division: head-to-head, division record, common opponents, conference record, strength of victory,
+  // point difference. Wild card and seeding: head-to-head (only if one team beat, or lost to, all the others), conference
+  // record, common opponents (at least four games), strength of victory, point difference.
+  function played() {
+    const by = {};
+    for (const t of L.teams) by[t.id] = [];
+    for (const wk of L.schedule) for (const g of wk) if (g.done) {
+      const h = g.hs > g.as ? 1 : g.hs < g.as ? 0 : 0.5;
+      by[g.h].push([g.a, h]); by[g.a].push([g.h, 1 - h]);
+    }
+    return by;
+  }
+  function breakTie(ids, rec, by, wild) {
+    const pct = (l) => (l.length ? l.reduce((n, g) => n + g[1], 0) / l.length : 0);
+    const steps = [
+      (id, grp) => {
+        const l = by[id].filter((g) => grp.includes(g[0]));
+        if (!wild || grp.length === 2) return l.length ? pct(l) : 0.5;
+        const met = grp.every((o) => o === id || l.some((g) => g[0] === o));
+        return met && l.every((g) => g[1] === 1) ? 1 : met && l.every((g) => g[1] === 0) ? 0 : 0.5;
+      },
+      (id) => (wild ? rec[id].cpct : (rec[id].dw + rec[id].dt / 2) / Math.max(1, rec[id].dw + rec[id].dl + rec[id].dt)),
+      (id, grp) => {
+        const both = (o) => grp.every((q) => by[q].some((g) => g[0] === o)), of = (q) => by[q].filter((g) => both(g[0]));
+        return wild && grp.some((q) => of(q).length < 4) ? 0 : pct(of(id));
+      },
+      (id) => (wild ? 0 : rec[id].cpct),
+      (id) => { const w = by[id].filter((g) => g[1] === 1); return w.length ? w.reduce((n, g) => n + rec[g[0]].pct, 0) / w.length : 0; },
+      (id) => rec[id].pf - rec[id].pa,
+      (id) => rec[id].pf,
+      (id) => -id,
+    ];
+    let grp = ids;
+    for (let i = 0; i < steps.length && grp.length > 1; i++) {
+      const v = grp.map((id) => steps[i](id, grp)), top = Math.max(...v), left = grp.filter((_, k) => v[k] > top - 1e-9);
+      if (left.length < grp.length) { grp = left; i = -1; } // someone is out: the others start over
+    }
+    return grp[0];
+  }
+  // best to worst. When teams of one division are tied for a wild card, only the best of them is compared with the others.
+  function rankTeams(ids, rec, by, wild, divs) {
+    const left = ids.slice(), out = [];
+    while (left.length) {
+      const top = Math.max(...left.map((id) => rec[id].pct));
+      let tied = left.filter((id) => rec[id].pct > top - 1e-9);
+      if (wild && tied.length > 1) { const first = {}; for (const id of divs) if (tied.includes(id) && first[L.teams[id].div] === undefined) first[L.teams[id].div] = id; tied = Object.values(first); }
+      const id = tied.length > 1 ? breakTie(tied, rec, by, wild) : tied[0];
+      out.push(id); left.splice(left.indexOf(id), 1);
+    }
+    return out;
+  }
+  // each conference: its four divisions from first to last, and everybody in playoff order (division winners first)
+  function divStandings(conf) {
+    const rec = standings(), by = played(), divs = {};
+    for (const d of DATA.divisions) divs[d] = rankTeams(L.teams.filter((t) => t.conf === conf && t.div === d).map((t) => t.id), rec, by, false);
+    const flat = Object.values(divs).flat(), wins = DATA.divisions.map((d) => divs[d][0]), rest = flat.filter((id) => !wins.includes(id));
+    const seed = [...rankTeams(wins, rec, by, true, flat), ...rankTeams(rest, rec, by, true, flat)];
+    for (const id of wins) rec[id].first = true;
+    return { divs: Object.fromEntries(DATA.divisions.map((d) => [d, divs[d].map((id) => rec[id])])), seeds: seed.map((id) => rec[id]) };
+  }
   function confStandings(conf) {
+    if (hasDivs()) return divStandings(conf).seeds;
     const rec = standings();
     return L.teams.filter((t) => t.conf === conf).map((t) => rec[t.id])
       .sort((a, b) => b.pct - a.pct || b.cpct - a.cpct || (b.pf - b.pa) - (a.pf - a.pa) || b.pf - a.pf);
@@ -598,6 +728,8 @@ const League = (() => {
       else {
         if (U.chance(0.45)) cpuTrade();
         if (U.chance(0.5)) findOffers(U.chance(0.2) ? 2 : 1);
+        if (L.week === deadline() - 1) news(`The trade deadline is after this week's games.`);
+        if (L.week === deadline()) news('The trade deadline has passed. Trades open again before the draft.');
       }
     } else if (L.phase === 'playoffs') {
       advancePlayoffs();
@@ -609,51 +741,45 @@ const League = (() => {
     while (L.phase === 'regular') simRemainingCurrent();
   }
 
-  // 4 teams from a conference of 8; the older 6-team conferences send 3 and the #1 seed has a bye
-  const poTeams = () => (L.teams.length >= 16 ? 4 : 3);
+  // 7 teams from a conference of 16, 4 from one of 8, 3 from one of 6. With an odd number the #1 seed has a bye.
+  const poTeams = () => (L.teams.length >= 32 ? 7 : L.teams.length >= 16 ? 4 : 3);
   function seeds(conf) { return confStandings(conf).slice(0, poTeams()).map((r) => r.id); }
 
   function startPlayoffs() {
     L.phase = 'playoffs';
-    const sW = seeds('WFC'), sE = seeds('EFC'), four = sW.length === 4;
+    const sW = seeds('WFC'), sE = seeds('EFC'), n = sW.length;
     L.po = {
       seeds: { WFC: sW, EFC: sE }, round: 0,
-      names: [four ? 'Conference Semifinals' : 'Wild Card Round', 'Conference Championships', DATA.bowlName],
-      rounds: [four
-        ? [[sW, 'WFC'], [sE, 'EFC']].flatMap(([s, c]) => [mkGame(s[0], s[3], 16, `${c} Semifinal`), mkGame(s[1], s[2], 16, `${c} Semifinal`)])
-        : [mkGame(sW[1], sW[2], 16, 'WFC Wild Card'), mkGame(sE[1], sE[2], 16, 'EFC Wild Card')]],
+      names: [...(n === 7 ? ['Wild Card Round', 'Divisional Round'] : [n === 4 ? 'Conference Semifinals' : 'Wild Card Round']), 'Conference Championships', DATA.bowlName],
+      rounds: [[...pairUp('WFC', sW), ...pairUp('EFC', sE)]],
     };
-    const inP = [...sW, ...sE].includes(L.user);
+    const inP = [...sW, ...sE].includes(L.user), dw = hasDivs() && [sW, sE].some((x) => x.slice(0, 4).includes(L.user));
     selectProBowl();
     news(`The ${L.year} regular season is over. Playoff seeds — WFC: ${sW.map((i) => teamName(i)).join(', ')} | EFC: ${sE.map((i) => teamName(i)).join(', ')}.`);
-    if (L.user !== null) news(inP ? `The ${teamName(L.user)} are headed to the playoffs!` : `The ${teamName(L.user)} missed the playoffs.`);
+    if (L.user !== null) news(inP ? `The ${teamName(L.user)} ${dw ? `win the ${L.teams[L.user].conf} ${L.teams[L.user].div} and ` : ''}are headed to the playoffs!` : `The ${teamName(L.user)} missed the playoffs.`);
   }
   function mkGame(h, a, w, label) { return { id: L.nextGid++, w, h, a, hs: 0, as: 0, done: false, label }; }
   function winner(g) { return g.hs > g.as ? g.h : g.a; }
   function loser(g) { return g.hs > g.as ? g.a : g.h; }
+  // the teams still alive in a conference, best seed first: the best plays the worst, at home. An odd one out has a bye.
+  function pairUp(conf, alive) {
+    const n = alive.length, play = n % 2 ? alive.slice(1) : alive, k = play.length, all = poTeams();
+    const label = n === 2 ? 'Championship' : n % 2 ? 'Wild Card' : all === 7 ? 'Divisional Round' : 'Semifinal';
+    return play.slice(0, k / 2).map((t, i) => mkGame(t, play[k - 1 - i], weeksNow() + (L.po ? L.po.rounds.length : 0), `${conf} ${label}`));
+  }
 
   function advancePlayoffs() {
-    const po = L.po;
-    const rd = po.rounds[po.round];
+    const po = L.po, rd = po.rounds[po.round];
     if (rd.some((g) => !g.done)) return;
-    if (po.round === 0) {
-      // the better seed is at home
-      const title = (c) => {
-        const s = po.seeds[c], won = rd.map(winner), left = s.filter((t, i) => won.includes(t) || (i === 0 && s.length === 3));
-        return mkGame(left[0], left[1], 17, `${c} Championship`);
-      };
-      po.rounds.push([title('WFC'), title('EFC')]);
-      po.round = 1;
-    } else if (po.round === 1) {
-      const cW = winner(rd[0]), cE = winner(rd[1]);
-      const st = standings();
-      const [h, a] = st[cW].pct >= st[cE].pct ? [cW, cE] : [cE, cW];
+    if (rd.length === 1) return endSeason();
+    const out = new Set(po.rounds.flat().map(loser)), left = (c) => po.seeds[c].filter((t) => !out.has(t)), lW = left('WFC'), lE = left('EFC');
+    if (lW.length > 1) po.rounds.push([...pairUp('WFC', lW), ...pairUp('EFC', lE)]);
+    else {
+      const [cW] = lW, [cE] = lE, st = standings(), [h, a] = st[cW].pct >= st[cE].pct ? [cW, cE] : [cE, cW];
       news(`The ${teamName(cW)} (WFC) and ${teamName(cE)} (EFC) will meet in the ${L.year} ${DATA.bowlName}!`);
-      po.rounds.push([mkGame(h, a, 18, DATA.bowlName)]);
-      po.round = 2;
-    } else if (po.round === 2) {
-      endSeason();
+      po.rounds.push([mkGame(h, a, weeksNow() + po.rounds.length, DATA.bowlName)]);
     }
+    po.round++;
   }
 
   // ---------------------------------------------------------------- end of season: awards, rings, history
@@ -664,7 +790,7 @@ const League = (() => {
 
   function endSeason() {
     const y = L.year;
-    const bowl = L.po.rounds[2][0];
+    const bowl = L.po.rounds[L.po.rounds.length - 1][0];
     const champ = winner(bowl), ru = loser(bowl);
     const st = standings();
     const aw = {};
@@ -719,10 +845,14 @@ const League = (() => {
       let res = 'Missed Playoffs';
       if (t.id === champ) res = `${DATA.bowlName} Champion`;
       else if (t.id === ru) res = `Lost ${DATA.bowlName}`;
-      else if (po.rounds[1].some((g) => g.h === t.id || g.a === t.id)) res = 'Lost Conf. Championship';
-      else if (po.rounds[0].some((g) => g.h === t.id || g.a === t.id)) res = 'Lost Wild Card';
+      else { const g = po.rounds.flat().find((x) => loser(x) === t.id); if (g) res = 'Lost ' + g.label.slice(4).replace('Championship', 'Conf. Championship'); }
       t.hist.push({ y, w: r.w, l: r.l, t: r.t, pf: r.pf, pa: r.pa, res });
     }
+    if (hasDivs()) for (const c of ['WFC', 'EFC']) for (const list of Object.values(divStandings(c).divs)) list.forEach((r, i) => {
+      const t = L.teams[r.id];
+      t.place = i + 1; // decides part of next year's schedule
+      t.hist[t.hist.length - 1].pl = i + 1;
+    });
     L.champs.push({ y, t: champ, ru, score: `${Math.max(bowl.hs, bowl.as)}-${Math.min(bowl.hs, bowl.as)}`, mvp: aw.BMVP || null });
     if (champ === L.user) L.coach.titles.push(y);
     news(`🏆 The ${teamName(champ, true)} win the ${y} ${DATA.bowlName}, defeating the ${teamName(ru)} ${Math.max(bowl.hs, bowl.as)}-${Math.min(bowl.hs, bowl.as)}!`);
@@ -839,8 +969,11 @@ const League = (() => {
   function tradeClosed() {
     if (L.live) return 'Finish your game in progress before making a trade.';
     if (L.phase === 'playoffs' || L.phase === 'probowl') return 'Trades are closed until the playoffs are over. They open again before the draft.';
+    if (L.phase === 'regular' && L.week >= deadline()) return `The trade deadline was after week ${deadline()}. Trades open again before the draft.`;
     return null;
   }
+  // the last week with trades: halfway through the season (older leagues have no deadline)
+  const deadline = () => (hasDivs() ? Math.ceil(weeksNow() / 2) : Infinity);
 
   // What a player is worth: overall, how much he can still grow, age and position. Stars are worth far more than depth.
   const POS_W = { QB: 1.6, RB: 0.85, WR: 1.1, TE: 0.8, OL: 0.95, DL: 1.1, LB: 0.95, CB: 1.05, S: 0.9, K: 0.25, P: 0.15 };
@@ -860,7 +993,7 @@ const League = (() => {
   function pickValue(k, order) {
     const { y, r, t } = parsePick(k), at = pickSpot(y, r, t), first = pickYears()[0];
     const slot = at !== null ? at : (r - 1) * L.teams.length + (y === first ? order.indexOf(t) : (L.teams.length - 1) / 2);
-    return 50 * Math.exp(-slot * 0.065) * Math.pow(0.85, y - first);
+    return 50 * Math.exp(-slot * 0.065 * Math.min(1, 16 / L.teams.length)) * Math.pow(0.85, y - first);
   }
   // the offer as the other team sees it
   function evalTrade(tid, give, get, order = likelyOrder(), margin = { easy: 0.97, normal: 1.03, hard: 1.15 }[L.settings.diff || 'normal'] || 1.03) {
@@ -1084,14 +1217,10 @@ const League = (() => {
   function setupDraft() {
     const st = standings();
     const po = L.po;
-    const depthOf = (tid) => {
-      const bowl = po.rounds[2][0];
-      if (winner(bowl) === tid) return 5;
-      if (loser(bowl) === tid) return 4;
-      if (po.rounds[1].some((g) => g.h === tid || g.a === tid)) return 3;
-      if (po.rounds[0].some((g) => g.h === tid || g.a === tid)) return 2;
-      return 0;
-    };
+    // teams that missed the playoffs pick first, then by the round they lost in; the champion is last
+    const lostIn = {};
+    po.rounds.forEach((rd, i) => rd.forEach((g) => { lostIn[loser(g)] = i + 1; if (rd.length === 1) lostIn[winner(g)] = i + 2; }));
+    const depthOf = (tid) => lostIn[tid] || 0;
     const order = L.teams.map((t) => t.id).sort((a, b) => depthOf(a) - depthOf(b) || st[a].pct - st[b].pct || (st[a].pf - st[a].pa) - (st[b].pf - st[b].pa));
     const picks = [];
     for (let r = 1; r <= ROUNDS; r++) for (const t of order) picks.push(pickOwner(L.year + 1, r, t));
@@ -1330,8 +1459,8 @@ const League = (() => {
   // ---------------------------------------------------------------- leaderboards
   function seasonGames(year) {
     if (year === L.year) {
-      if (L.phase === 'regular') return Math.max(1, L.week);
-      return weeksNow();
+      if (L.phase === 'regular') return Math.max(1, L.week - (gamesNow() < weeksNow() && L.week > 4 ? 1 : 0)); // a week off for the bye
+      return gamesNow();
     }
     return (L.lens && L.lens[year]) || 16;
   }
@@ -1400,7 +1529,11 @@ const League = (() => {
     const ok = Store.set(saveKey(), JSON.stringify(L));
     Slots.note(Slots.cur, L);
     Cloud.changed();
-    if (!ok && Cloud.status === 'none' && !save.warned) { save.warned = true; Dialog.tell('Could not save the league (browser storage is full or blocked). Use Settings → Export Save to back it up.'); }
+    if (!ok) Slots.press((kept) => {
+      if (kept || Cloud.status !== 'none' || save.warned) return;
+      save.warned = true;
+      Dialog.tell('Could not save the league (browser storage is full or blocked). Use Settings → Export Save to back it up.');
+    });
     return ok;
   }
   // Bring older saves up to date (stamina, new award names, Pro Bowl fields)
@@ -1451,7 +1584,7 @@ const League = (() => {
 
   return {
     get state() { return L; },
-    get WEEKS() { return weeksNow(); }, poTeams, SEASON_LENGTHS, setSeasonLength, seasonStarted, STAT_CATS, AW, PB_OF, isPB, passerRating, addLine, offScore, defScore,
+    get WEEKS() { return weeksNow(); }, get GAMES() { return gamesNow(); }, get LENGTHS() { return lengths(); }, get DEADLINE() { return deadline(); }, hasDivs, divStandings, poTeams, SEASON_LENGTHS, setSeasonLength, seasonStarted, STAT_CATS, AW, PB_OF, isPB, passerRating, addLine, offScore, defScore,
     newLeague, load, save, wipe, exportJSON, importJSON,
     selectProBowl, recordProBowl, simProBowl, proBowlSide,
     team, teamName, player, players, roster, depth, setStarter, moveDepth, swapDepth, resetDepth, returner, returnMen, setReturner, teamRating, stars, potGrade,

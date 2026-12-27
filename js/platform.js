@@ -7,6 +7,8 @@ const Store = (() => {
   return {
     get(k) { if (k in mem) return mem[k]; try { return localStorage.getItem(k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); delete mem[k]; return true; } catch (e) { mem[k] = v; return false; } },
+    // write to the browser's storage while the page keeps working with the copy in memory
+    keep(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
     del(k) { delete mem[k]; try { localStorage.removeItem(k); } catch (e) { /* nothing stored */ } },
   };
 })();
@@ -76,6 +78,23 @@ const Slots = (() => {
   const inflate = async (v) => (v && v.startsWith('gz:') ? unpack('gz', v.slice(3)) : v);
   const raw = (n) => inflate(Store.get(key('save', n)));
   async function squeeze(text) { const p = await pack(text); return p.enc === 'gz' ? 'gz:' + p.body : text; }
+  // The league being played no longer fits as plain text (it grows every season): store it gzipped instead. The page
+  // goes on with the plain copy in memory. Saves that come in while it is packing are covered by one more round.
+  let pressing = false, again = false;
+  async function press(done) {
+    if (pressing) { again = true; return; }
+    pressing = true;
+    let kept = false;
+    do {
+      again = false;
+      const n = cur, text = Store.get(key('save', n));
+      if (!text || text.startsWith('gz:')) break;
+      try { const z = await squeeze(text); kept = n !== cur || Store.get(key('save', n)) !== text || Store.keep(key('save', n), z); } catch (e) { kept = false; }
+      if (n === cur && Store.get(key('save', n)) !== text) again = true;
+    } while (again);
+    pressing = false;
+    done(kept);
+  }
   // what the list of saves shows about a league
   const describe = (o) => ({ u: o.user, y: o.year, ph: o.phase, wk: o.week, coach: o.coach.name, w: o.coach.w, l: o.coach.l, t: o.coach.t, rings: (o.coach.titles || []).length, live: !!o.live, at: Date.now() });
   function info(n) {
@@ -123,7 +142,7 @@ const Slots = (() => {
     return true;
   }
   return {
-    N, ids, key, has, raw, info, label, note, put, drop, tidy, use, open, copy, pack, unpack,
+    N, ids, key, has, raw, press, info, label, note, put, drop, tidy, use, open, copy, pack, unpack,
     get cur() { return cur; },
     empty: () => ids.find((n) => !has(n)) || null,
     // the save to continue with: the last one played, or the newest if that one is gone
