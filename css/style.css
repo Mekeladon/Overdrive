@@ -87,6 +87,7 @@ label { color: var(--dim); }
 .team-card img { width: 84px; }
 .team-card .tn { font-family: var(--pix); font-size: 12px; margin-top: 6px; text-shadow: var(--sh, 2px 2px 0 #000); }
 .team-card .tc { font-size: 18px; opacity: 0.85; }
+.team-card .to { font-family: var(--pix); font-size: 11px; margin-top: 6px; text-shadow: var(--sh, 2px 2px 0 #000); }
 
 /* ---------- hub ---------- */
 .hub-head { display: flex; align-items: center; gap: 14px; padding: 10px 18px; color: #fff;

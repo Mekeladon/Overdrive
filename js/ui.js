@@ -5,7 +5,7 @@ const UI = (() => {
   const $app = () => document.getElementById('app');
   const $modal = () => document.getElementById('modal');
   let tab = 'home';
-  let pickTeam = 0, newLen = 17;
+  let pickTeam = 0, newLen = 17, newOvr = [];
   const st = {
     teamView: null, teamSub: 'lineup', depthEdit: false, cutMode: false, depthSel: null,
     lead: { cat: 'py', season: null, scope: 'ALL', po: false, active: false, limit: 50 },
@@ -272,7 +272,7 @@ const UI = (() => {
       <div class="team-card ${i === pickTeam ? 'sel' : ''}" data-act="pickteam" data-i="${i}" style="background:${t.c1};${inkOn(t.c1)}">
         <img class="px" src="${Sprites.teamLogoCanvas(t).toDataURL()}" alt="">
         <div class="tn">${esc(t.name.toUpperCase())}</div>
-        <div class="tc">${esc(t.city)}</div>
+        <div class="tc">${esc(t.city)}</div><div class="to">OVR ${newOvr[i]}</div>
       </div>`;
     const conf = (c) => `<h2>${DATA.conferences[c].name.toUpperCase()} (${c})</h2>
       ${DATA.divisions.map((d) => `<h3 class="div-h">${c} ${d.toUpperCase()}</h3><div class="team-grid">${DATA.teams.map((t, i) => (t.conf === c && t.div === d ? card(t, i) : '')).join('')}</div>`).join('')}`;
@@ -1218,7 +1218,7 @@ const UI = (() => {
       const n = +el.dataset.n;
       Dialog.ask(`Delete save ${n} (${Slots.label(Slots.info(n))}) forever, on every device? This cannot be undone.`, () => { League.wipe(n); savesScreen(); }, 'DELETE', 'warn');
     },
-    newgame: () => { if (!Slots.empty()) return noRoom(); pickTeam = U.randInt(0, DATA.teams.length - 1); newLen = 17; newGameScreen(); },
+    newgame: () => { if (!Slots.empty()) return noRoom(); pickTeam = U.randInt(0, DATA.teams.length - 1); newLen = 17; newOvr = League.preview(); newGameScreen(); },
     pickteam: (el) => { pickTeam = +el.dataset.i; const name = document.getElementById('coachName').value; newLen = +document.getElementById('seasonLen').value; newGameScreen(); document.getElementById('coachName').value = name; },
     startleague: () => {
       const name = (document.getElementById('coachName').value || 'Coach').trim(), len = +document.getElementById('seasonLen').value;

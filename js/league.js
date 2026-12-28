@@ -321,10 +321,17 @@ const League = (() => {
   }
 
   // ---------------------------------------------------------------- new league
-  function newLeague(userTeamId, coachName, season) {
+  // The players are made before a team is picked, so the picker can show how good every team is. Starting the
+  // league takes exactly these players. L is only borrowed here: a franchise that is still loaded isn't touched.
+  let fresh = null;
+  function preview() {
+    const was = L;
+    try { fresh = build(); return L.teams.map((t) => teamRating(t.id).ovr); } finally { L = was; }
+  }
+  function build() {
     L = {
-      v: 2, schedV: 2, created: Date.now(), settings: { qlen: 2, qlenV: 3, diff: 'normal', defense: 'play', passV: 1, season: SEASON_LENGTHS.includes(season) ? season : 17 }, pb: null, pbHist: [],
-      user: userTeamId, coach: { name: coachName || 'Coach', w: 0, l: 0, t: 0, pw: 0, pl: 0, titles: [] },
+      v: 2, schedV: 2, created: Date.now(), settings: { qlen: 2, qlenV: 3, diff: 'normal', defense: 'play', passV: 1, season: 17 }, pb: null, pbHist: [],
+      user: 0, coach: { name: 'Coach', w: 0, l: 0, t: 0, pw: 0, pl: 0, titles: [] },
       year: DATA.startYear, phase: 'regular', week: 0,
       teams: DATA.teams.map((t, i) => ({ id: i, ...t, hist: [] })),
       players: {}, nextPid: 1, nextGid: 1,
@@ -362,6 +369,12 @@ const League = (() => {
       p.dr = { y: DATA.startYear - p.exp, und: true };
       p.fy = 0;
     }
+    return L;
+  }
+  function newLeague(userTeamId, coachName, season) {
+    L = fresh || build(); fresh = null;
+    L.created = Date.now(); L.user = userTeamId; L.coach.name = coachName || 'Coach';
+    if (SEASON_LENGTHS.includes(season)) L.settings.season = season;
     L.schedule = genSchedule();
     setLen();
     genDraftClass();
@@ -1585,7 +1598,7 @@ const League = (() => {
   return {
     get state() { return L; },
     get WEEKS() { return weeksNow(); }, get GAMES() { return gamesNow(); }, get LENGTHS() { return lengths(); }, get DEADLINE() { return deadline(); }, hasDivs, divStandings, poTeams, SEASON_LENGTHS, setSeasonLength, seasonStarted, STAT_CATS, AW, PB_OF, isPB, passerRating, addLine, offScore, defScore,
-    newLeague, load, save, wipe, exportJSON, importJSON,
+    preview, newLeague, load, save, wipe, exportJSON, importJSON,
     selectProBowl, recordProBowl, simProBowl, proBowlSide,
     team, teamName, player, players, roster, depth, setStarter, moveDepth, swapDepth, resetDepth, returner, returnMen, setReturner, teamRating, stars, potGrade,
     standings, confStandings, recordGame, setLive, liveGame, findGame, currentGames, userGame, simRemainingCurrent, simToEndOfRegular, advance,

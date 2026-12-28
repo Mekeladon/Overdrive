@@ -87,6 +87,8 @@ Players also have a **Stamina** rating. Sprinting drains energy, and tired playe
 - `js/sprites.js`: the pixel art (font, player sprites, portraits, icons)
 - `js/ui.js`: menus, lineups, player cards, leaderboards, awards, Pro Bowl
 
+The team picker for a new franchise shows every team's overall. The players are made when the picker opens, so the league starts with exactly those teams.
+
 There are five save slots (**ALL SAVES** on the title screen). A new or imported franchise always goes into an empty slot, so it never replaces another one. **COPY** makes a backup inside the game and **EXPORT** saves one to a file. Saves are stored in the browser's localStorage. A league too big to fit there as plain text is stored compressed.
 
 ## Phone and web version
