@@ -525,3 +525,21 @@ body:not(.g-touch) .tb { min-width: 110px; height: 44px; font-size: 10px; cursor
 .div-t { margin-bottom: 14px; }
 .tbl.div-t th:first-child { color: var(--gold); min-width: 150px; }
 .tbl tr.cutline td { border-top: 3px solid var(--gold); }
+
+/* ---------- replays ---------- */
+.g-replay #statCards, .g-replay #feats, .g-replay #touchBtns, .g-replay #toBtn, .g-replay #fullBtn, .g-replay #playBar, .g-replay #pauseBtn, .g-view #pauseMenu, .g-view #gameOverlay { display: none; }
+#replayBar { position: absolute; left: 0; right: 0; bottom: 3%; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 0 12px; pointer-events: none; }
+#replayBar.hidden { display: none; }
+#replayBar .rp-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+#replayBar .btn { pointer-events: auto; margin: 0; }
+#replayBar input { pointer-events: auto; width: min(560px, 92%); height: 28px; accent-color: var(--gold); touch-action: none; }
+.g-touch #replayBar .btn, .g-port #replayBar .btn { min-height: 48px; }
+.g-port #replayBar { top: var(--ch); bottom: 0; justify-content: center; }
+.g-port #replayBar .rp-row { width: 100%; }
+.g-port #replayBar .btn { flex: 1 1 40%; }
+.save-row.clip { padding-top: 8px; padding-bottom: 8px; margin-bottom: 8px; }
+.save-row.clip img { width: 44px; }
+.sv-t .gold { color: var(--gold); }
+.g-replay ~ #gameHint { visibility: hidden; }
+#pauseMenu { z-index: 4; }
+#pauseBtn { z-index: 5; }

@@ -285,13 +285,16 @@ const Cloud = (() => {
       const id = u ? await u.id() : null;
       if (!d || !id) { setStatus('none'); return; }
       db = d; uid = id;
+      Replays.sync();
       // a save made before cloud saves existed counts as unsaved work
       for (const n of Slots.ids) if (Slots.has(n) && !Store.get(Slots.key('sync', n))) setLocal(n, { rev: 0, dirty: true });
       await sync();
     } catch (e) { fail(e); } finally { clearTimeout(late); }
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) { if (dirty().length) { clearTimeout(timer); pushNow(); } } else sync();
+      if (document.hidden) { if (dirty().length) { clearTimeout(timer); pushNow(); } } else { sync(); Replays.sync(); }
     });
   }
-  return { init, changed, onStatus: (f) => listeners.push(f), get status() { return status; }, get note() { return TEXT[status]; } };
+  // a private list of this player's own in the cloud store, or null without one
+  const mine = (name) => (db ? db.collection('data/users/' + uid + '/lists/' + name) : null);
+  return { init, changed, mine, onStatus: (f) => listeners.push(f), get status() { return status; }, get note() { return TEXT[status]; } };
 })();

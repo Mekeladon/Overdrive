@@ -75,6 +75,7 @@ Players also have a **Stamina** rating. Sprinting drains energy, and tired playe
 - Scramble drill: a receiver finishes his route and keeps going the same way for about a second before he works to get open. Men running across the field (digs, ins, crosses, drags, posts) keep going across it until they near the sideline. They only break off early when the quarterback has clearly left the pocket and their route doesn't lead to his side. Short routes turn and go deep, deep routes come back short, and he keeps moving once he gets there. Receivers stay on the field, even for a pass that is heading out of bounds.
 - Kickoffs and punts are played live. The kicking team covers in lanes with two safeties back, so long kickoff returns are rare. When you're receiving, you control the return man once he has the ball (steer with ↑/↓, juke with SPACE). He fair-catches a punt if the coverage is on top of him and takes a knee on a deep kickoff.
 - The camera follows the ball across and up and down a deeper field. A pass shows only the ball and its shadow, so you read its flight the way you would on TV. When you pull back to throw, the camera slides downfield the farther you pull.
+- Instant replays: touchdowns, interceptions, gains of 25+ yards and kick returns of 40+ are shown again right after the play, slowed down around the catch. The game and play clocks stand still. A replay draws the recorded positions of every man and the ball, so it is the play that really happened. Press **Space** (or tap) to skip and **R** or SAVE REPLAY to keep it. Every highlight can be watched again from the game menu, the box score and the **REPLAYS** page, with pause, slow motion and a slider. Up to 60 can be saved; unsaved ones make room for newer ones (120 kept). Settings can turn the automatic replays off.
 - Quarters default to 2 minutes of real clock. Change this in Settings.
 - A play is only a safety if the ball carrier is tackled in his own end zone or goes out of bounds there.
 - **Esc** or the **MENU** button opens the game menu: the score, every player's stats this game, settings and controls.
@@ -89,7 +90,7 @@ Players also have a **Stamina** rating. Sprinting drains energy, and tired playe
 
 The team picker for a new franchise shows every team's overall. The players are made when the picker opens, so the league starts with exactly those teams.
 
-There are five save slots (**ALL SAVES** on the title screen). A new or imported franchise always goes into an empty slot, so it never replaces another one. **COPY** makes a backup inside the game and **EXPORT** saves one to a file. Saves are stored in the browser's localStorage. A league too big to fit there as plain text is stored compressed.
+There are five save slots (**ALL SAVES** on the title screen). A new or imported franchise always goes into an empty slot, so it never replaces another one. **COPY** makes a backup inside the game and **EXPORT** saves one to a file. Saves are stored in the browser's localStorage. A league too big to fit there as plain text is stored compressed. Replays are kept apart from the saves, in the browser's IndexedDB; in the Claude artifact, saved replays also go to your account.
 
 ## Phone and web version
 

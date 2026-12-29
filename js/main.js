@@ -14,5 +14,6 @@ window.addEventListener('DOMContentLoaded', () => {
   else { fb.addEventListener('mousedown', (e) => e.preventDefault()); fb.addEventListener('click', () => { fb.blur(); Full.toggle(); }); }
   UI.init();
   UI.title();
+  Replays.init();
   Cloud.init();
 });

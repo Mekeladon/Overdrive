@@ -309,7 +309,7 @@ const UI = (() => {
     const rec = League.standings()[L.user];
     const nOff = League.offers().length;
     const tabs = [['home', 'HOME'], ['roster', 'ROSTER'], ['standings', 'STANDINGS'], ['schedule', 'SCHEDULE'], ['leaders', 'LEADERS'],
-      ['teams', 'TEAMS'], ['history', 'HISTORY'], ['trade', nOff ? `TRADES (${nOff})` : 'TRADES'], ['fa', 'FREE AGENTS'], ['settings', 'SETTINGS']];
+      ['teams', 'TEAMS'], ['history', 'HISTORY'], ['replays', 'REPLAYS'], ['trade', nOff ? `TRADES (${nOff})` : 'TRADES'], ['fa', 'FREE AGENTS'], ['settings', 'SETTINGS']];
     const hot = (k) => (k === 'home' && ['draft', 'awards', 'offseason', 'probowl'].includes(L.phase)) || (k === 'trade' && nOff > 0);
     $app().innerHTML = `
       <div class="hub-head" style="background:${t.c1}; border-bottom:6px solid ${t.c2}; ${inkOn(t.c1)}">
@@ -323,7 +323,7 @@ const UI = (() => {
         <button data-act="title" style="margin-left:auto">MENU</button></div>
       <div class="content" id="tabContent"></div>`;
     const c = document.getElementById('tabContent');
-    const fn = { home, roster: () => teamPage(L.user), standings, schedule, leaders, teams, history, trade: trades, fa: freeAgents, settings }[tab] || home;
+    const fn = { home, roster: () => teamPage(L.user), standings, schedule, leaders, teams, history, replays, trade: trades, fa: freeAgents, settings }[tab] || home;
     c.innerHTML = fn();
     afterRender();
   }
@@ -949,6 +949,8 @@ const UI = (() => {
         <br><small>Before you throw, tap the screen, use the on-screen button or press Q to switch between a high lob and a flat bullet.</small></p>
       <p><label>Defense: <select data-change="defense">${opt('play', s.defense || 'play', 'Play defense (control a defender)')}${opt('sim', s.defense, 'Simulate opponent drives')}</select></label>
         <br><small>You can still sim any single drive with the SIM DRIVE button.</small></p>
+      <p><label>Instant replays: <select data-change="replays">${opt('on', s.replays || 'on', 'Show after big plays')}${opt('off', s.replays, 'Off')}</select></label>
+        <br><small>Touchdowns, interceptions and huge gains. With replays off they are still kept, to watch from the game menu, the box score or the Replays page.</small></p>
       <p><label>Injuries: <select data-change="injuries">${opt('on', s.injuries || 'on', 'On')}${opt('off', s.injuries, 'Off')}</select></label>
         <br><small>Very hard hits can hurt a player for a few plays, the game, or several weeks. His backup steps in by himself.</small></p>
     </div>
@@ -1082,6 +1084,19 @@ const UI = (() => {
       <div class="col"><h3>COLLEGE HONORS</h3>${c.aw.length ? `<ul class="college-aw">${c.aw.map((a) => `<li>${esc(a)}</li>`).join('')}</ul>` : '<p class="muted">None.</p>'}</div></div>`;
   }
 
+  // ================================================================ replays
+  function replays() {
+    const mine = `${LS().created}:`, kept = Replays.list((m) => m.saved), fresh = Replays.list((m) => !m.saved && m.g.startsWith(mine));
+    return `<div class="panel"><h2>SAVED REPLAYS (${kept.length}/${Replays.SAVED})</h2>${Game.clipsHTML(kept, 'Nothing saved yet. Press SAVE on a highlight below, or SAVE REPLAY while one is showing in a game.')}</div>
+      <div class="panel"><h2>RECENT HIGHLIGHTS</h2><p class="muted">Touchdowns, interceptions and huge gains from the games you play. The oldest ones make room for new ones, so save the ones you want to keep.</p>${Game.clipsHTML(fresh.slice(0, 40), 'Play a game and its highlights show up here.')}</div>`;
+  }
+  // watch, save or delete a clip on a page or in a box score
+  function clipClick(b) {
+    const box = b.closest('#modal') && +b.closest('[data-boxid]').dataset.boxid, y = window.scrollY, my = $modal().scrollTop;
+    const back = () => { hideGame(); if (box) { openBox(box); $modal().scrollTop = my; } else { render(); window.scrollTo(0, y); } };
+    Game.clipAct(b, back, () => { closeModal(); showGame(); });
+  }
+
   // ================================================================ box score
   function openBox(gid) {
     const f = League.findGame(gid);
@@ -1120,10 +1135,12 @@ const UI = (() => {
       const scoring = (g.log || []).filter((x) => x.pts >= 2).map((x) => `<tr><td>${x.q > 4 ? 'OT' : 'Q' + x.q}</td><td>${U.fmtClock(x.tm)}</td><td>${logo(x.t)}${T(x.t).abbr}</td><td>${esc(x.d)}</td></tr>`).join('');
       body = `${scoring ? `<h3>SCORING SUMMARY</h3><table class="tbl">${scoring}</table>` : ''}<div class="row">${teamBox(g.a)}${teamBox(g.h)}</div>`;
     } else body = '<p class="muted">Detailed box scores are kept for the current season only.</p>';
-    $modal().innerHTML = `<div class="modal-box"><button class="btn sm warn modal-close" data-act="closemodal">✕</button><div class="card-body">
+    const clips = Replays.list((m) => m.g === Game.keyOf(gid)).reverse();
+    $modal().innerHTML = `<div class="modal-box" data-boxid="${gid}"><button class="btn sm warn modal-close" data-act="closemodal">✕</button><div class="card-body">
       <h2>${g.label ? esc(g.label.toUpperCase()) : 'WEEK ' + (g.w + 1)} · ${f.probowl ? L.pb.y : L.year} BOX SCORE</h2>
       ${f.probowl ? '<p class="muted">Exhibition — these stats do not count toward season or career totals.</p>' : ''}
       <table class="tbl"><tr><th>TEAM</th>${qh}<th class="num">FINAL</th></tr>${line(g.a, g.as)}${line(g.h, g.hs)}</table>
+      ${clips.length ? `<h3>HIGHLIGHTS</h3>${Game.clipsHTML(clips, '')}` : ''}
       ${body}</div></div>`;
     $modal().classList.remove('hidden');
   }
@@ -1353,6 +1370,7 @@ const UI = (() => {
       case 'defense': L.settings.defense = val; League.save(); break;
       case 'gameSpeed': L.settings.gameSpeed = val; League.save(); break;
       case 'injuries': L.settings.injuries = val; League.save(); break;
+      case 'replays': L.settings.replays = val; League.save(); break;
       case 'labels': L.settings.labels = val; League.save(); break;
     }
     render();
@@ -1364,6 +1382,8 @@ const UI = (() => {
     const nav = e.target.closest('[data-nav]');
     if (nav) { tab = nav.dataset.nav; if (tab === 'teams') st.teamView = null; st.teamSub = 'lineup'; st.depthSel = null; st.cutMode = false; closeModal(); render(); window.scrollTo(0, 0); return; }
     // actions win over the card/team links they sit inside (e.g. a SIGN button on a card)
+    const clip = e.target.closest('[data-clip]');
+    if (clip) { clipClick(clip); return; }
     const act = e.target.closest('[data-act]');
     if (act && ACTIONS[act.dataset.act]) { ACTIONS[act.dataset.act](act); return; }
     const pl = e.target.closest('[data-player]');
@@ -1376,6 +1396,7 @@ const UI = (() => {
 
   function init() {
     document.addEventListener('click', onClick);
+    Replays.onChange(() => { if (tab === 'replays' && !Game.active && document.getElementById('tabContent') && !$app().classList.contains('hidden')) render(); });
     // when the cloud check finishes, redraw the title screen or a page that is now out of date
     const all = () => Slots.ids.map((n) => Store.get(Slots.key('info', n))).join();
     let shown = all();

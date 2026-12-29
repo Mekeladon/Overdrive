@@ -281,7 +281,7 @@ const Game = (() => {
     W = w; H = h; VCY = 20 + (H - 20) / 2;
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.imageSmoothingEnabled = false;
-    if (active && S) draw();
+    if (RP) drawReplay(); else if (active && S) draw();
   }
 
   // ---------------------------------------------------------------- touch
@@ -532,6 +532,8 @@ const Game = (() => {
 
   function stop() {
     active = false;
+    if (RP) endReplay(true);
+    REC = null;
     hideTip(); hideTell();
     const tb = document.getElementById('toBtn'); tb.classList.add('hidden'); tb._k = 0;
     const pm = document.getElementById('pauseMenu');
@@ -778,13 +780,14 @@ const Game = (() => {
     const offended = f.team === S.offT ? S.defT : S.offT;
     const better = (worth(yes) - worth(no)) * (offended === S.offT ? 1 : -1) >= 0;
     S.phase = 'flag'; S.clk = false; S.pc = 20;
-    const decline = () => { S.flag = null; hideBar(); afterPlay(); };
+    const decline = () => { S.flag = null; hideBar(); if (M.human === null || !instantReplay()) return afterPlay(); S.phase = 'dead'; S.deadT = 0; };
     if (offended !== S.user) { S.flagT = 2.4; S.flagDo = better ? enforce : decline; if (!better) f.declined = true; return; }
     S.flagT = Infinity;
     showBar(`<div class="pc-row"><button class="pcall big2 ${better ? 'on' : ''}" data-act="accept"><span>ACCEPT${touchUI ? '' : ' [1]'}</span><small>${situationTxt(yes)}</small></button><button class="pcall big2 ${better ? '' : 'on'}" data-act="decline"><span>DECLINE${touchUI ? '' : ' [2]'}</span><small>${situationTxt(no)}</small></button></div>`, { accept: () => { hideBar(); enforce(); }, decline });
   }
   function enforce() {
     const f = S.flag, r = S.result, o = penalized(f, r);
+    if (r && f.tack && !f.ret) keepClip(r); // the play stands and the yards are added to it
     S.flag = null; S.result = null;
     const t = M.pen[f.team]; t.n++; t.y += o.y;
     say(`${o.y} YARD PENALTY`, !o.to && o.down === 1 && f.side === 'D' && r ? 'FIRST DOWN' : '');
@@ -852,6 +855,7 @@ const Game = (() => {
   }
 
   function simRest() {
+    if (RP) endReplay(true);
     M.human = null; // the computer finishes the game for both teams, timeouts included
     if (S.pending) S.pending();
     hideOverlay();
@@ -1355,6 +1359,7 @@ const Game = (() => {
   }
 
   function update(dt) {
+    if (RP) return stepReplay(dt); // the game stands still, clocks and all, while a replay runs
     if (S.fd) updateFade(dt);
     if (S.say) { S.say.T += dt; if (S.say.T > S.say.t) S.say = null; }
     if (S.tell && (S.tell -= dt / speedMul()) <= 0) hideTell();
@@ -1376,7 +1381,7 @@ const Game = (() => {
         e.vx *= fr; e.vy *= fr; e.x += e.vx * dt; e.y += e.vy * dt;
       }
       updateLooseBall(dt);
-      if (S.deadT <= 0) afterPlay();
+      if (S.deadT <= 0 && !instantReplay()) afterPlay();
     } else if (S.phase === 'kick') updateKick(dt);
     else if (S.phase === 'wait' || S.phase === 'choice' || S.phase === 'flag' || S.phase === 'fade') {
       const fr = Math.pow(0.12, dt);
@@ -1394,6 +1399,7 @@ const Game = (() => {
     for (const e of S.refs) if (e.poseT > 0) { e.poseT -= dt; if (e.poseT <= 0) e.pose = null; }
     if (S.phase === 'punt' && S.punt.stage !== 'set') separate();
     updateFx(dt);
+    film(dt);
     for (const e of [...S.ents, ...S.off, ...S.refs]) {
       const sp = Math.hypot(e.vx, e.vy);
       e.anim += sp * dt * 1.3;
@@ -2694,7 +2700,7 @@ const Game = (() => {
   function catchBall(e) {
     S.ball = { state: 'held', holder: e, x: e.x, y: e.y, z: 0.6 };
     S.carrier = e;
-    S.caught = e; S.catchT = S.t; e.airC = e.jz > 0;
+    S.caught = e; S.catchT = S.t; keyMoment('catch'); e.airC = e.jz > 0;
     pose(e, 'reach', 0.12);
     // pass-rush engagements break up quickly once the ball is caught downfield
     for (const d of S.ents) if (d.side === 'D' && d.engBy) d.engUntil = Math.min(d.engUntil, S.t + U.rand(0.15, 0.5));
@@ -2712,7 +2718,7 @@ const Game = (() => {
     pose(d, 'reach', 0.4);
     S.ball = { state: 'held', holder: d, x: d.x, y: d.y, z: 0.6 };
     // the play stays live: the defender runs it back the other way
-    S.carrier = d; S.ret = true; S.retFrom = d.x; S.retKind = 'int';
+    S.carrier = d; S.ret = true; S.retFrom = d.x; S.retKind = 'int'; S.picker = d; keyMoment('int');
     for (const e of S.ents) { e.engBy = null; e.stun = 0; }
     fxText('INTERCEPTED!', d, S.userOff ? BAD : GOOD);
     if (!S.userOff) S.ctrl = d;
@@ -2737,7 +2743,7 @@ const Game = (() => {
     if (tackler) { slam(tackler, car); tackleAnim(tackler, car); }
     const r = { type, gain, why, car, tackler, playT: S.t };
     if (car && !F) r.at = car.x; // the ball is spotted where he went down, not where he slides to
-    S.result = r;
+    S.result = r; keyMoment('end');
     const conv = S.conv;
     const stat = (p, k, v) => { if (!conv) Sim.st(M, p, k, v); };
     const statMax = (p, k, v) => { if (!conv) Sim.stMax(M, p, k, v); };
@@ -3519,6 +3525,7 @@ const Game = (() => {
 
   // ---------------------------------------------------------------- input
   function onKey(e) {
+    if (RP && !(active && S.paused && !RP.view)) return replayKey(e);
     if (!active) return;
     const k = e.key.toLowerCase();
     // while the menu is closed, no button or dropdown may swallow game keys
@@ -3575,6 +3582,7 @@ const Game = (() => {
   }
 
   function onPtrDown(e) {
+    if (RP && (RP.view || !S.paused)) { if (RP.view) replayToggle(); else if (RP.age > 0.6) endReplay(); return; }
     if (!active || S.paused) return;
     if (e.pointerType === 'touch' && !touchUI) { touchUI = true; layout(); }
     if (ptr.down) return; // a second finger never takes over the first
@@ -3649,11 +3657,12 @@ const Game = (() => {
   }
   function renderMenu() {
     const pm = document.getElementById('pauseMenu');
-    const tabs = [['game', 'GAME'], ['stats', 'PLAYER STATS'], ['settings', 'SETTINGS'], ['controls', 'CONTROLS']];
+    const tabs = [['game', 'GAME'], ['stats', 'PLAYER STATS'], ['replays', 'REPLAYS'], ['settings', 'SETTINGS'], ['controls', 'CONTROLS']];
     let body = '';
     if (menuTab === 'stats') body = statsHTML();
     else if (menuTab === 'settings') body = settingsHTML();
     else if (menuTab === 'controls') body = controlsHTML();
+    else if (menuTab === 'replays') body = clipsHTML(Replays.list((m) => m.g === gameKey()), 'Touchdowns, interceptions and huge gains from this game show up here.');
     else body = gameHTML();
     pm.innerHTML = `<div class="ov-box gm-menu"><div class="ov-title">MENU</div>${scoreHTML()}
       <div class="gm-tabs">${tabs.map(([k, n]) => `<button class="${menuTab === k ? 'on' : ''}" data-tab="${k}">${n}</button>`).join('')}</div>
@@ -3663,6 +3672,7 @@ const Game = (() => {
       <button class="btn alt" data-act="exit" ${between() ? '' : 'disabled'}>${between() ? 'SAVE & EXIT' : 'EXIT AFTER THE PLAY'}</button>
       <button class="btn alt" data-act="simrest">SIM REST OF GAME</button></div></div>`;
     pm.querySelectorAll('[data-tab]').forEach((b) => { b.onmousedown = (ev) => ev.preventDefault(); b.onclick = (ev) => { ev.stopPropagation(); menuTab = b.dataset.tab; renderMenu(); }; });
+    pm.querySelectorAll('[data-clip]').forEach((b) => { b.onclick = (ev) => { ev.stopPropagation(); clipAct(b, renderMenu, () => {}); }; });
     bindActs(pm, {
       resume: () => togglePause(),
       full: () => Full.toggle(),
@@ -3753,6 +3763,7 @@ const Game = (() => {
       <label>Game speed ${sel('gameSpeed', st.gameSpeed || 'normal', [['slow', 'Slow'], ['normal', 'Normal'], ['fast', 'Fast']])}</label>
       <label>Passing controls ${sel('aim', st.aim || 'sling', [['sling', 'Slingshot (pull back)'], ['direct', 'Direct (drag to target)']])}</label>
       <label>Movement ${sel('move', st.move || 'keys', [['keys', 'Arrow keys / WASD'], ['mouse', 'Follow the mouse']])}</label>
+      <label>Instant replays ${sel('replays', st.replays || 'on', [['on', 'Show after big plays'], ['off', 'Off (still kept to watch later)']])}</label>
       <label>Default pass ${sel('passType', st.passType || 'lob', [['lob', 'Lob'], ['bullet', 'Bullet']])}</label>
       <label>Field direction ${sel('sides', st.sides || 'switch', [['switch', 'Switch ends every quarter'], ['fixed', 'I always go right']])}</label>
       <label>Player labels ${sel('labels', st.labels === 'all' || st.labels === 'off' ? st.labels : 'presnap', [['presnap', 'Numbers + stars before the snap'], ['all', 'Numbers during plays too'], ['off', 'Off']])}</label>
@@ -3851,6 +3862,300 @@ const Game = (() => {
   }
   function setHint(t) { if (hintEl) hintEl.textContent = t; }
 
+  // ---------------------------------------------------------------- replays
+  // While a play runs, the place, pose and ball are written down FPS times a second (film). A touchdown, an
+  // interception or a huge gain is cut into a clip, shown right away and kept in the replay library. Playing a clip
+  // draws those same positions with the same code as the game itself, so a replay always shows what really happened.
+  const FPS = 30, HUGE = 25, HUGE_RET = 40;
+  const PH = ['live', 'dead', 'punt', 'kickoff'], BS = ['none', 'held', 'air', 'loose', 'tip', 'tee', 'kick', 'snap', 'spot', 'dead'];
+  const BIT = { face: 1, down: 2, reach: 4, kneel: 8, juke: 16, dive: 32, stun: 64, bump: 128, opR: 256, opL: 512, hurt: 1024, twist: 2048, held: 4096, move: 8192 };
+  let REC = null, RP = null;
+
+  const rolling = () => S.phase === 'live' || S.phase === 'dead' || (S.phase === 'punt' && S.punt.stage !== 'set') || (S.phase === 'kickoff' && ['run', 'fly', 'loose', 'end'].includes(S.ko.stage));
+  function film(dt) {
+    if (!rolling()) { if (REC) REC.done = true; return; }
+    if (!REC || REC.done) REC = { n: 0, acc: 1, men: [], ix: new Map(), ph: [], ret: [], ball: [[], [], [], [], [], [], []], fx: [], flag: null, keys: [], los: S.los, togo: S.togo, dir: S.dir, q: M.quarter, tm: M.time, off: S.offT, live: false };
+    REC.acc += dt;
+    if (REC.acc < 1 / FPS) return;
+    REC.acc = REC.acc > 1 ? 0 : REC.acc - 1 / FPS;
+    if (REC.n > FPS * 45) return;
+    const n = REC.n++;
+    if (S.phase === 'live') REC.live = true;
+    const all = [...S.ents, ...S.off, ...S.refs], num = (e) => {
+      if (!REC.ix.has(e)) { REC.ix.set(e, REC.men.length); REC.men.push({ e, s: n, x: [], y: [], z: [], b: [], h: [] }); }
+      return REC.ix.get(e);
+    };
+    for (const e of all) num(e);
+    for (const e of all) {
+      const m = REC.men[num(e)];
+      if (m.s + m.x.length !== n) continue; // he left the picture
+      const op = e.engBy || (e.side === 'O' && S.ents.find((d) => d.engBy === e));
+      let b = 0, h = 0;
+      if (e.face > 0) b |= BIT.face;
+      if (e.down > 0) b |= BIT.down;
+      if (e.pose === 'reach') b |= BIT.reach; else if (e.pose === 'kneel') b |= BIT.kneel;
+      if (e.juke > 0) b |= BIT.juke;
+      if (e.diveT > 0) b |= BIT.dive;
+      if (e.stun > 0) b |= BIT.stun;
+      if (e.bump > 0) b |= BIT.bump;
+      if (op) b |= op.x > e.x ? BIT.opR : BIT.opL;
+      if (e.hurt) b |= BIT.hurt;
+      if (Math.hypot(e.vx, e.vy) > 0.5) b |= BIT.move;
+      if (e.twist > 0) { b |= BIT.twist; h = e.twistBy && REC.ix.has(e.twistBy) ? REC.ix.get(e.twistBy) + 1 : 0; }
+      else if (e.held && e.engBy) { b |= BIT.held; h = REC.ix.has(e.held) ? REC.ix.get(e.held) + 1 : 0; }
+      m.x.push(Math.round(e.x * 100)); m.y.push(Math.round(e.y * 100)); m.z.push(Math.round((e.jz || 0) * 100)); m.b.push(b); m.h.push(h);
+    }
+    const b = S.ball;
+    [b ? Math.max(0, BS.indexOf(b.state)) : 0, b ? Math.round(b.x * 100) : 0, b ? Math.round(b.y * 100) : 0, b ? Math.round((b.z || 0) * 100) : 0,
+      b && b.holder && REC.ix.has(b.holder) ? REC.ix.get(b.holder) : -1, b ? Math.round((b.spin || 0) * 100) : 0,
+      b && b.state === 'held' && b.snapX != null && b.age < 0.25 ? Math.round(b.age * 100) : -1].forEach((v, i) => REC.ball[i].push(v));
+    if (b && b.snapX != null) REC.snap = [b.snapX, b.snapY == null ? C : b.snapY];
+    REC.ph.push(PH.indexOf(S.phase)); REC.ret.push(S.ret ? 1 : 0);
+    for (const f of S.fx) if (!f.cut && f.k !== 'text') { f.cut = true; REC.fx.push([n, f.k === 'dust' ? 0 : 1, Math.round(f.x * 100), Math.round(f.y * 100), Math.round((f.z || 0) * 100), Math.round((f.vx || 0) * 100), Math.round((f.vy || 0) * 100)]); }
+    if (S.flagFx && !REC.flag) REC.flag = [n, S.flagFx.fx, S.flagFx.fy, S.flagFx.x, S.flagFx.y].map((v) => +v.toFixed(2));
+  }
+  const keyMoment = (k) => { if (REC && !REC.done) REC.keys.push([k, REC.n]); };
+  const gameKey = () => `${League.state.created}:${S.rec.id}`;
+
+  // is this play worth a replay? Touchdowns, interceptions, 25+ yards from scrimmage, 40+ on a return
+  function bigPlay(r) {
+    if (!r || S.conv || !REC || !REC.live) return null;
+    const o = outcome(r), who = (e) => Sim.nm(e && e.p);
+    if (r.type === 'td') return { title: 'TOUCHDOWN', sub: tdDesc(r), tid: S.offT };
+    if (o.dtd) {
+      const kind = r.type === 'fum' ? 'fumble return' : { ko: 'kickoff return', punt: 'punt return', int: 'interception return' }[S.retKind];
+      const e = r.rec || r.car, yds = r.type === 'fum' ? '' : `${Math.max(0, Math.round(S.retFrom - e.x))} yd `;
+      return { title: S.retKind === 'int' && r.type !== 'fum' ? 'PICK SIX' : 'TOUCHDOWN', sub: `${who(e)} ${yds}${kind}`, tid: S.defT };
+    }
+    if (r.type === 'int' && S.retKind === 'int' && S.ret) return { title: 'INTERCEPTION', sub: `${who(S.picker || r.car)} picks off ${who(S.qb)}`, tid: S.defT };
+    if (S.fum) return null;
+    if (!S.ret && r.gain >= HUGE && ['tackle', 'oob'].includes(r.type)) return { title: `GAIN OF ${r.gain}`, sub: tdDesc(r), tid: S.offT };
+    if (S.ret && r.type === 'int' && r.car) { const back = Math.round(S.retFrom - r.car.x); if (back >= HUGE_RET) return { title: `RETURN OF ${back}`, sub: `${who(r.car)} ${S.retKind === 'punt' ? 'punt' : 'kickoff'} return`, tid: S.defT }; }
+    return null;
+  }
+  // cut the film of this play into a clip and put it in the library
+  function keepClip(r) {
+    if (r.clip !== undefined) return r.clip;
+    const k = bigPlay(r);
+    if (!k) return (r.clip = null);
+    const team = (tid) => { const t = League.team(tid); return { id: tid, name: t.name, abbr: t.abbr, c1: t.c1, c2: t.c2, check: !!t.check }; };
+    const d = (a) => a.map((v, i) => (i ? v - a[i - 1] : v)); // differences pack far better than positions
+    const kits = [], kitNo = (kit) => { const s = JSON.stringify(kit); let i = kits.findIndex((q) => JSON.stringify(q) === s); if (i < 0) i = kits.push(kit) - 1; return i; };
+    const at = (n) => { const q = REC.keys.filter((x) => x[0] === n); return q.length ? q[q.length - 1][1] : -1; };
+    const tape = {
+      v: 1, n: REC.n, los: REC.los, togo: REC.togo, dir: REC.dir, userOff: S.userOff, ut: team(S.user), ot: team(S.opp), ph: d(REC.ph), ret: d(REC.ret), ball: REC.ball.map(d), snap: REC.snap || null,
+      fx: REC.fx, flag: REC.flag, keys: { catch: S.thrown || S.retKind === 'int' ? at('catch') : -1, int: at('int'), end: at('end') }, kits,
+      men: REC.men.map((m) => ({ s: m.s, o: m.e.side === 'O' ? 1 : 0, k: kitNo(m.e.kit), sk: m.e.skin, n: m.e.p ? m.e.p.num : null, x: d(m.x), y: d(m.y), z: m.z.some(Boolean) ? d(m.z) : 0, b: d(m.b), h: m.h.some(Boolean) ? d(m.h) : 0 })),
+    };
+    const meta = {
+      id: `${Date.now().toString(36)}${U.randInt(1e5, 1e6 - 1).toString(36)}`, at: Date.now(), saved: 0, g: gameKey(), y: League.state.year, lab: S.rec.label || `Week ${S.rec.w + 1}`,
+      q: REC.q, tm: Math.ceil(REC.tm), title: k.title, sub: k.sub, us: team(S.user), them: team(S.opp), by: k.tid === S.user ? 'us' : 'them',
+    };
+    Replays.add(meta, tape);
+    return (r.clip = { meta, tape });
+  }
+  // called once a big play is over: true when a replay has started (the game goes on when it ends)
+  function instantReplay() {
+    const r = S.result;
+    if (!r || S.flag || r.shown) return false;
+    r.shown = true;
+    const c = keepClip(r), st = League.state.settings;
+    if (!c || M.human === null || st.replays === 'off') return false;
+    openReplay(c, null);
+    return true;
+  }
+
+  const undo = (a) => { let v = 0; return a.map((q) => (v += q)); };
+  function openReplay(clip, view) {
+    const T = clip.tape, P = { ...T, ph: undo(T.ph), ret: undo(T.ret), ball: T.ball.map(undo) };
+    P.men = T.men.map((m) => {
+      const o = { ...m, x: undo(m.x), y: undo(m.y), z: m.z ? undo(m.z) : null, b: undo(m.b), h: m.h ? undo(m.h) : null, an: [0] };
+      for (let i = 1; i < o.x.length; i++) o.an.push(o.an[i - 1] + (o.b[i] & BIT.move ? Math.min(12, Math.hypot(o.x[i] - o.x[i - 1], o.y[i] - o.y[i - 1]) / 100 * FPS) * 1.3 / FPS : 0));
+      o.ent = { ref: m.n == null, side: m.o ? 'O' : 'D', kit: T.kits[m.k], skin: m.sk, p: m.n == null ? null : { num: m.n, ln: '' }, en: 1 };
+      return o;
+    });
+    P.end = (P.n - 1) / FPS;
+    // instant replays pick a pass up just before the catch or interception; the slow motion is around that moment
+    const key = P.keys.int >= 0 ? P.keys.int : P.keys.catch, fin = P.keys.end >= 0 ? P.keys.end / FPS : P.end;
+    P.key = key >= 0 ? key / FPS : -1;
+    P.stop = view ? P.end : Math.min(P.end, fin + 0.8);
+    P.start = view || P.key < 0 ? 0 : Math.max(0, P.key - 1.7);
+    RP = { clip, P, view, t: P.start, age: 0, rate: 1, on: true, ball: {}, s: null };
+    RP.s = { phase: 'live', cam: 50, camY: C, dir: P.dir, los: P.los, togo: P.togo, conv: false, ents: [], off: [], refs: [], ball: null, fx: [], flagFx: null, flag: null, ut: P.ut, ot: P.ot,
+      user: 0, opp: 1, offT: P.userOff ? 0 : 1, defT: P.userOff ? 1 : 0, userOff: P.userOff, ret: false, carrier: null, ctrl: null, ko: {} };
+    seek(P.start);
+    const stage = document.getElementById('gameStage');
+    stage.classList.add('g-replay'); stage.classList.toggle('g-view', !!view);
+    hideTip();
+    replayBar();
+  }
+  function endReplay(quiet) {
+    if (!RP) return;
+    const v = RP.view;
+    RP = null;
+    document.getElementById('gameStage').classList.remove('g-replay', 'g-view');
+    const bar = document.getElementById('replayBar'); bar.classList.add('hidden'); bar.innerHTML = '';
+    for (const k in keys) keys[k] = false;
+    ptr.down = false;
+    if (v && !quiet) v.close();
+  }
+  function stepReplay(dt) {
+    const R = RP, P = R.P;
+    R.age += dt / speedMul();
+    if (!R.on) return;
+    const slow = P.key >= 0 && R.t > P.key - 0.5 && R.t < P.key + 0.25 ? 0.4 : 1;
+    const h = dt * slow * R.rate;
+    R.t += h;
+    if (R.t >= P.stop) {
+      R.t = P.stop;
+      if (!R.view) return endReplay();
+      R.on = false; pose4(R.t); replayBar(); return;
+    }
+    pose4(R.t); follow(h);
+    const sl = R.slider; if (sl && !R.drag) sl.value = R.t;
+  }
+  // jump to a moment, with the camera already on the ball
+  function seek(t) {
+    RP.t = U.clamp(t, 0, RP.P.end); RP.ball = {};
+    pose4(RP.t);
+    const s = RP.s; s.camV = s.camVY = 0; follow(0, true);
+  }
+  // the camera is run again rather than recorded, so a clip fits any screen
+  function follow(dt, cut) {
+    const s = RP.s, b = s.ball;
+    const half = (H - 20) / 2 / SY, yLo = Math.min(C, half - 10.6), yHi = Math.max(C, FW - half + 4.3);
+    const tx = U.clamp((b ? b.x : s.los) + (s.ret ? -3 : 4), 8, 92), ty = U.clamp(b ? b.y : C, yLo, yHi);
+    if (cut) { s.cam = tx; s.camY = ty; return; }
+    s.camV += ((tx - s.cam) * 7 - s.camV * 5.3) * dt; s.cam += s.camV * dt;
+    s.camVY += ((ty - s.camY) * 6 - s.camVY * 5) * dt; s.camY = U.clamp(s.camY + s.camVY * dt, yLo - 2.7, yHi + 2.7);
+  }
+  // put everybody where he was at time t
+  function pose4(t) {
+    const { P, s } = RP, f = U.clamp(t * FPS, 0, P.n - 1), i = Math.floor(f), k = f - i;
+    s.phase = PH[P.ph[i]]; s.ret = !!P.ret[i]; s.ents = []; s.refs = [];
+    for (const m of P.men) {
+      const j = i - m.s, e = m.ent;
+      if (j < 0 || j >= m.x.length) continue;
+      const j2 = Math.min(j + 1, m.x.length - 1), dx = (m.x[j2] - m.x[j]) / 100, dy = (m.y[j2] - m.y[j]) / 100, b = m.b[j], on = Math.hypot(dx, dy) < 2 ? k : 0, mv = b & BIT.move;
+      e.x = m.x[j] / 100 + dx * on; e.y = m.y[j] / 100 + dy * on; e.vx = mv ? dx * FPS || 0.6 : 0; e.vy = mv ? dy * FPS : 0;
+      if (mv && Math.hypot(e.vx, e.vy) <= 0.5) e.vx = e.vx < 0 ? -0.6 : 0.6;
+      e.jz = m.z ? U.lerp(m.z[j], m.z[j2], k) / 100 : 0; e.anim = U.lerp(m.an[j], m.an[j2], k);
+      e.face = b & BIT.face ? 1 : -1; e.down = b & BIT.down ? 1 : 0; e.pose = b & BIT.reach ? 'reach' : b & BIT.kneel ? 'kneel' : null;
+      e.juke = b & BIT.juke ? 1 : 0; e.diveT = b & BIT.dive ? 1 : 0; e.stun = b & BIT.stun ? 1 : 0; e.bump = b & BIT.bump ? t : 0; e.hurt = !!(b & BIT.hurt);
+      e.engBy = b & BIT.opR ? { x: e.x + 1 } : b & BIT.opL ? { x: e.x - 1 } : null;
+      const h = m.h && m.h[j] ? P.men[m.h[j] - 1].ent : null;
+      e.held = b & BIT.held ? h : null; e.twistBy = null; e.twist = 0;
+      if (b & BIT.twist) { let a = j; while (a > 0 && m.b[a - 1] & BIT.twist) a--; e.twist = Math.max(0.02, 0.7 - (j - a + k) / FPS); e.twistBy = h; }
+      (e.ref ? s.refs : s.ents).push(e);
+    }
+    const [st, bx, by, bz, bh, sp, ag] = P.ball, i2 = Math.min(i + 1, P.n - 1), same = st[i] === st[i2] && Math.abs(bx[i2] - bx[i]) < 300 ? k : 0, B = RP.ball;
+    if (!st[i]) s.ball = null;
+    else {
+      Object.assign(B, { state: BS[st[i]], x: U.lerp(bx[i], bx[i2], same) / 100, y: U.lerp(by[i], by[i2], same) / 100, z: U.lerp(bz[i], bz[i2], same) / 100, holder: bh[i] >= 0 ? P.men[bh[i]].ent : null,
+        spin: U.lerp(sp[i], sp[i2], same) / 100, snapX: ag[i] >= 0 && P.snap ? P.snap[0] : null, snapY: P.snap ? P.snap[1] : C, age: ag[i] >= 0 ? ag[i] / 100 + k / FPS : 9 });
+      if (B.state === 'held' && B.holder) { B.x = B.holder.x; B.y = B.holder.y; }
+      if (B.state === 'spot') B.k = 1;
+      s.ball = B;
+    }
+    s.fx = [];
+    for (const [n, kind, x, y, z, vx, vy] of P.fx) {
+      const a = t - n / FPS, L = kind ? 0.35 : 0.45;
+      if (a >= 0 && a < L) s.fx.push({ k: kind ? 'pop' : 'dust', x: (x + vx * a) / 100, y: (y + vy * a) / 100, z: z / 100, t: L - a, T: L });
+    }
+    const F = P.flag;
+    s.flagFx = F && t >= F[0] / FPS ? { fx: F[1], fy: F[2], x: F[3], y: F[4], k: Math.min(1, (t - F[0] / FPS) / 0.6) } : null;
+  }
+
+  function drawReplay() {
+    const real = S, R = RP, m = R.clip.meta;
+    S = R.s;
+    try {
+      ctx.fillStyle = '#1d4a22'; ctx.fillRect(0, 0, W, H);
+      drawStands(); drawField(); drawMarkers(); drawEntities(); drawFx();
+    } finally { S = real; }
+    ctx.fillStyle = '#111118'; ctx.fillRect(0, 0, W, 20); ctx.fillStyle = '#c22626'; ctx.fillRect(0, 20, W, 1);
+    if (Math.floor(R.age * 1.6) % 2 === 0 || !R.on) { ctx.fillStyle = '#ff3b3b'; ctx.fillRect(hudIn + 4, 7, 6, 6); }
+    Sprites.drawText(ctx, 'REPLAY', hudIn + 14, 6, { color: '#ffffff', scale: 1 });
+    Sprites.drawText(ctx, m.title, W - hudIn - 4, 3, { color: '#ffe14d', scale: 1, align: 'right' });
+    const sub = m.sub.length * 6 > W - hudIn * 2 - 66 ? m.sub.replace(/ (from|picks off) .*/, '') : m.sub; // long names on a narrow phone
+    Sprites.drawText(ctx, sub.toUpperCase(), W - hudIn - 4, 12, { color: '#ffffff', scale: 1, align: 'right' });
+    // a quick cut in and out
+    const left = (R.P.stop - R.t) / 0.15, a = Math.max(1 - R.age / 0.25, R.view ? 0 : 1 - left);
+    if (a > 0) { ctx.fillStyle = `rgba(6,7,12,${Math.min(1, a).toFixed(2)})`; ctx.fillRect(0, 21, W, H - 21); }
+  }
+  function replayBar() {
+    const bar = document.getElementById('replayBar'), m = RP.clip.meta, k = (t) => (touchUI ? '' : ` [${t}]`);
+    const sv = `<button class="btn ${m.saved ? 'alt' : 'go'}" data-rp="save" ${m.saved ? 'disabled' : ''}>${m.saved ? 'SAVED ✓' : 'SAVE REPLAY' + k('R')}</button>`;
+    bar.innerHTML = RP.view ? `<input type="range" id="rpSeek" min="0" max="${RP.P.end}" step="0.01" value="${RP.t}" aria-label="Replay position">
+      <div class="rp-row"><button class="btn" data-rp="play">${RP.on ? 'PAUSE' : RP.t >= RP.P.end - 0.02 ? 'AGAIN' : 'PLAY'}</button><button class="btn ${RP.rate < 1 ? '' : 'alt'}" data-rp="slow">SLOW</button>${sv}<button class="btn alt" data-rp="close">CLOSE</button></div>`
+      : `<div class="rp-row">${sv}<button class="btn alt" data-rp="close">SKIP${k('SPACE')}</button></div>`;
+    bar.classList.remove('hidden');
+    bar.querySelectorAll('[data-rp]').forEach((b) => { b.onmousedown = (e) => e.preventDefault(); b.onclick = (e) => { e.stopPropagation(); b.blur(); replayAct(b.dataset.rp); }; });
+    const sl = RP.slider = document.getElementById('rpSeek');
+    if (sl) sl.oninput = () => { const on = RP.on; RP.on = false; seek(+sl.value); if (on) replayBar(); };
+  }
+  function replayToggle() {
+    if (!RP.on && RP.t >= RP.P.end - 0.02) seek(0);
+    RP.on = !RP.on; replayBar();
+  }
+  function saveClip(id) {
+    const ok = Replays.save(id);
+    if (!ok) Dialog.tell(`You have ${Replays.SAVED} saved replays, which is the most the game keeps. Delete one on the Replays page first.`);
+    return ok;
+  }
+  function replayAct(a) {
+    if (!RP) return;
+    if (a === 'save') { if (saveClip(RP.clip.meta.id)) { RP.clip.meta.saved = RP.clip.meta.saved || 1; replayBar(); } }
+    else if (a === 'close') endReplay();
+    else if (a === 'play') replayToggle();
+    else if (a === 'slow') { RP.rate = RP.rate < 1 ? 1 : 0.4; replayBar(); }
+  }
+  function replayKey(e) {
+    const k = e.key.toLowerCase();
+    if ([' ', 'tab', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'enter'].includes(k)) e.preventDefault();
+    if (k === 'escape') { e.stopImmediatePropagation(); return endReplay(); }
+    if (e.repeat) return;
+    if (k === 'r') return replayAct('save');
+    if (RP.view) {
+      if (k === ' ' || k === 'enter') replayToggle();
+      else if (k === 's') replayAct('slow');
+      else if (k === 'arrowleft' || k === 'arrowright') { seek(RP.t + (k === 'arrowleft' ? -0.5 : 0.5)); if (RP.slider) RP.slider.value = RP.t; }
+    } else if ((k === ' ' || k === 'enter') && RP.age > 0.6) endReplay(); // not a juke that came a moment too late
+  }
+  // Watch a clip from the library, inside a game (from the menu) or outside one.
+  async function watch(id, close) {
+    let c = null;
+    try { c = await Replays.load(id); } catch (e) { console.warn('replay', e); }
+    if (!c) { Dialog.tell('That replay could not be opened. If it was saved on another device, check your connection and try again.'); close(); return false; }
+    if (RP) endReplay(true);
+    openReplay(c, { close });
+    if (!active) {
+      let last = performance.now();
+      const spin = (ts) => {
+        if (!RP || active) return;
+        const real = U.clamp((ts - last) / 1000, 0, 0.1); last = ts;
+        stepReplay(real * speedMul());
+        if (RP) drawReplay();
+        requestAnimationFrame(spin);
+      };
+      requestAnimationFrame(spin);
+    }
+    return true;
+  }
+  // a list of clips with their buttons, used by the game menu, the box score and the Replays page
+  function clipsHTML(list, none) {
+    const face = (t) => `<img class="px" src="${Sprites.teamLogoCanvas(t).toDataURL()}" alt="">`;
+    return list.length ? list.map((m) => `<div class="save-row clip" style="--c1:${m[m.by].c1}">${face(m[m.by])}
+      <div class="sv-t"><b class="${m.by === 'us' ? 'gold' : ''}">${U.esc(m.title)}</b><span>${U.esc(m.sub)}</span><small>${U.esc(m.us.name)} vs ${U.esc(m.them.name)} · ${m.y} ${U.esc(m.lab)} · ${m.q > 4 ? 'OT' : 'Q' + m.q} ${U.fmtClock(m.tm)}</small></div>
+      <div class="sv-b"><button class="btn sm go" data-clip="${m.id}" data-do="watch">WATCH</button>${m.saved ? `<button class="btn sm warn" data-clip="${m.id}" data-do="del">DELETE</button>` : `<button class="btn sm" data-clip="${m.id}" data-do="save">SAVE</button>`}</div></div>`).join('') : `<p class="muted">${none}</p>`;
+  }
+  function clipAct(b, redraw, before) {
+    const id = b.dataset.clip, a = b.dataset.do;
+    if (a === 'save') { if (saveClip(id)) redraw(); }
+    else if (a === 'del') Dialog.ask('Delete this saved replay? This cannot be undone.', () => { Replays.del(id); redraw(); }, 'DELETE', 'warn');
+    else { before(); watch(id, redraw); }
+  }
+
   // ---------------------------------------------------------------- rendering
   function speedMul() { const st = League.state && League.state.settings; return SPEEDS[(st && st.gameSpeed) || 'normal'] || SPEEDS.normal; }
   // The game always runs at the same pace: real time x the chosen game speed, split into small even steps.
@@ -3858,12 +4163,11 @@ const Game = (() => {
     if (!active) return;
     const real = U.clamp((ts - lastTs) / 1000, 0, 0.1);
     lastTs = ts;
-    if (!S.paused) {
+    if (!S.paused || (RP && RP.view)) {
       let sim = real * speedMul();
       while (sim > 1e-6) { const h = Math.min(sim, 1 / 120); update(h); sim -= h; }
     }
-    draw();
-    drawTouchButtons();
+    if (RP) drawReplay(); else { draw(); drawTouchButtons(); }
     raf = requestAnimationFrame(loop);
   }
 
@@ -4442,7 +4746,7 @@ const Game = (() => {
   }
 
   return {
-    init, start, stop, get active() { return active; }, PLAYS, diagramURL,
-    _debug: { audible, audPick, audList, exitGame, FORMS, PLAYS, shiftTo, selectCall, startPunt, get form() { return S.form; }, checkpoint, canKneel, canSpike, simRest, togglePause, HB, REACH, BODY, selectType, get S() { return S; }, get M() { return M; }, startKick, conversionChoice, startDrive, snap, selectCall, defSnap, defGo, startKickoff, receiveKick, tuck, startPunt, tellStats, callTimeout, canTimeout, step: (dt) => update(dt), throwFlag, draw, nextUp, set LOG(v) { LOG = v; }, get LOG() { return LOG; }, HARD_HIT, LATE, throwAt, keys, ptr, layout, get size() { return { W, H, touchUI, portrait }; } },
+    watch, clipsHTML, clipAct, keyOf: (gid) => `${League.state.created}:${gid}`, init, start, stop, get active() { return active; }, PLAYS, diagramURL,
+    _debug: { get RP() { return RP; }, get REC() { return REC; }, drawReplay, stepReplay, endReplay, instantReplay, audible, audPick, audList, exitGame, FORMS, PLAYS, shiftTo, selectCall, startPunt, get form() { return S.form; }, checkpoint, canKneel, canSpike, simRest, togglePause, HB, REACH, BODY, selectType, get S() { return S; }, get M() { return M; }, startKick, conversionChoice, startDrive, snap, selectCall, defSnap, defGo, startKickoff, receiveKick, tuck, startPunt, tellStats, callTimeout, canTimeout, step: (dt) => update(dt), throwFlag, draw, nextUp, set LOG(v) { LOG = v; }, get LOG() { return LOG; }, HARD_HIT, LATE, throwAt, keys, ptr, layout, get size() { return { W, H, touchUI, portrait }; } },
   };
 })();
