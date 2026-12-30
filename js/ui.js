@@ -1088,7 +1088,7 @@ const UI = (() => {
   function replays() {
     const mine = `${LS().created}:`, kept = Replays.list((m) => m.saved), fresh = Replays.list((m) => !m.saved && m.g.startsWith(mine));
     return `<div class="panel"><h2>SAVED REPLAYS (${kept.length}/${Replays.SAVED})</h2>${Game.clipsHTML(kept, 'Nothing saved yet. Press SAVE on a highlight below, or SAVE REPLAY while one is showing in a game.')}</div>
-      <div class="panel"><h2>RECENT HIGHLIGHTS</h2><p class="muted">Touchdowns, interceptions and huge gains from the games you play. The oldest ones make room for new ones, so save the ones you want to keep.</p>${Game.clipsHTML(fresh.slice(0, 40), 'Play a game and its highlights show up here.')}</div>`;
+      <div class="panel"><h2>RECENT HIGHLIGHTS</h2><p class="muted">Touchdowns, interceptions and huge gains from the games you play. The oldest ones make room for new ones, so save the ones you want to keep.</p>${fresh.length > 1 ? `<p><button class="btn sm warn" data-clip="${mine}" data-do="dropall">DISCARD ALL UNSAVED (${fresh.length})</button></p>` : ''}${Game.clipsHTML(fresh.slice(0, 40), 'Play a game and its highlights show up here.')}</div>`;
   }
   // watch, save or delete a clip on a page or in a box score
   function clipClick(b) {
