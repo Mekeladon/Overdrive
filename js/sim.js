@@ -50,6 +50,7 @@ const Sim = (() => {
       pen: { [h]: { n: 0, y: 0 }, [a]: { n: 0, y: 0 } },
     };
   }
+  const OT = 600; // overtime is 10:00 however short the quarters are, long enough that ties are as rare as in the NFL
   const other = (m, tid) => (tid === m.h ? m.a : m.h);
 
   function st(m, p, k, v = 1) {
@@ -69,7 +70,7 @@ const Sim = (() => {
     if (m.quarter === 1 || m.quarter === 3) { m.quarter++; m.time = m.qlen; return 'quarter'; }
     if (m.quarter === 2) { m.quarter = 3; m.time = m.qlen; m.to = { [m.h]: 3, [m.a]: 3 }; return 'half'; }
     if (m.score[m.h] === m.score[m.a] && (m.quarter === 4 || m.playoff)) {
-      m.quarter++; m.time = Math.round(m.qlen * 0.67);
+      m.quarter++; m.time = OT; // the next score wins, so few overtimes last this long
       m.to = { [m.h]: 2, [m.a]: 2 };
       m.qs[m.h].push(0); m.qs[m.a].push(0);
       return 'ot';
@@ -188,13 +189,13 @@ const Sim = (() => {
       if (m.over) return done('END', def, 25, 'end');
       const late = m.quarter >= 4 && m.time < Math.min(150, m.qlen * 0.5);
       const diff = m.score[off] - m.score[def];
-      const halfEnd = (m.quarter === 2 || m.quarter === 4) && m.time < 22;
+      const halfEnd = (m.quarter === 2 || m.quarter >= 4) && m.time < 22;
       const fgDist = 100 - yard + 17;
       const inRange = fgDist <= maxFG(ou.k);
 
       // --- special teams decisions
       let call = null;
-      if (halfEnd && inRange && !(m.quarter === 4 && diff > 3)) call = 'FG';
+      if (halfEnd && inRange && !(m.quarter >= 4 && diff > 3)) call = 'FG';
       else if (down === 4) {
         const desperate = late && diff < 0 && (diff < -3 || !inRange);
         if (desperate) call = 'GO';
@@ -246,7 +247,7 @@ const Sim = (() => {
       if (down >= 3 && togo <= 2) passProb = 0.38;
       if (late && diff < 0) passProb = 0.78;
       if (late && diff > 0) passProb = 0.3;
-      const hurry = (m.quarter === 2 || m.quarter === 4) && m.time < Math.min(120, m.qlen * 0.4) && (m.quarter === 2 || diff <= 0);
+      const hurry = (m.quarter === 2 || m.quarter >= 4) && m.time < Math.min(120, m.qlen * 0.4) && (m.quarter === 2 || diff <= 0);
       let gain = 0, sec = 0, turnover = null, playDesc = '';
       let scorer = null, passer = null;
 

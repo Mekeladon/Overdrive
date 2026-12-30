@@ -564,7 +564,7 @@ const Game = (() => {
       S.phase = 'overlay';
       const recv = S.otRecv || (S.otRecv = U.chance(0.5) ? S.user : S.opp);
       checkpoint({ k: 'clk', clk }, true);
-      showOverlay(`<div class="ov-title">OVERTIME</div>${scoreHTML()}<p>Sudden death — next score wins.${M.playoff ? '' : ' (Regular season games can end in a tie.)'}</p>
+      showOverlay(`<div class="ov-title">OVERTIME</div>${scoreHTML()}<p>Sudden death — next score wins.${M.playoff ? '' : ' (If nobody scores in 10:00, it ends in a tie.)'}</p>
         <p>The <b>${U.esc(League.team(recv).name)}</b> win the toss and will receive.</p><button class="btn big" data-act="go">CONTINUE ▶</button>`, {
         go: () => { hideOverlay(); S.otRecv = null; receiveKick(recv); },
       });
@@ -1198,10 +1198,10 @@ const Game = (() => {
     const late = M.quarter >= 4 && M.time < Math.min(150, M.qlen * 0.5);
     const diff = M.score[S.offT] - M.score[S.defT];
     if (S.conv) return null;
-    const halfEnd = (M.quarter === 2 || M.quarter === 4) && M.time < 22;
+    const halfEnd = (M.quarter === 2 || M.quarter >= 4) && M.time < 22;
     const fgDist = 100 - S.los + 17;
     const inRange = fgDist <= Sim.maxFG(S.ou.k);
-    if (halfEnd && inRange && !(M.quarter === 4 && diff > 3)) return 'FG';
+    if (halfEnd && inRange && !(M.quarter >= 4 && diff > 3)) return 'FG';
     if (S.down !== 4) return null;
     if (late && diff < 0 && (diff < -3 || !inRange)) return 'GO';
     if (inRange && !(S.togo <= 1 && fgDist <= 22 && U.chance(0.4))) return 'FG';
